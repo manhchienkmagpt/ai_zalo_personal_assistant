@@ -51,10 +51,7 @@ export function dateTime(value?: string) {
       })
     : "Chưa có";
 }
-export async function zalo<T>(
-  path: string,
-  body?: FormData | object,
-): Promise<T> {
+function getSession() {
   let session = localStorage.getItem("tam.z.session");
   if (!session) {
     session = Array.from(crypto.getRandomValues(new Uint8Array(32)), (v) =>
@@ -62,9 +59,18 @@ export async function zalo<T>(
     ).join("");
     localStorage.setItem("tam.z.session", session);
   }
+  return session;
+}
+
+export async function zalo<T>(
+  path: string,
+  body?: FormData | object,
+  method?: string,
+): Promise<T> {
+  const session = getSession();
   const upload = body instanceof FormData;
   const r = await fetch(BASE + "/api/zalo/" + path, {
-    method: body ? "POST" : "GET",
+    method: method || (body ? "POST" : "GET"),
     cache: "no-store",
     credentials: "include",
     headers: {
@@ -89,4 +95,76 @@ export async function zalo<T>(
     );
   }
   return r.json();
+}
+
+export async function zaloStream(
+  path: string,
+  body: object,
+  onDelta: (chunk: string) => void,
+  signal?: AbortSignal,
+): Promise<Turn> {
+  const session = getSession();
+  const r = await fetch(BASE + "/api/zalo/" + path, {
+    method: "POST",
+    cache: "no-store",
+    credentials: "include",
+    signal,
+    headers: {
+      "X-Tam-Session": session,
+      "Content-Type": "application/json",
+      Accept: "text/event-stream",
+    },
+    body: JSON.stringify(body),
+  }).catch((err) => {
+    if (err instanceof DOMException && err.name === "AbortError") throw err;
+    throw Error("Chưa kết nối được máy chủ Tấm.");
+  });
+  if (r.status === 401 && typeof window !== "undefined") {
+    window.dispatchEvent(new Event("tam-auth-required"));
+  }
+  if (!r.ok || !r.body) {
+    const detail = (await r.json().catch(() => ({}))).detail;
+    throw Error(
+      typeof detail === "string"
+        ? detail
+        : "Không hoàn thành được yêu cầu này.",
+    );
+  }
+  const reader = r.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let finalTurn: Turn | undefined;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let idx = buffer.indexOf("\n\n");
+    while (idx !== -1) {
+      const frame = buffer.slice(0, idx);
+      buffer = buffer.slice(idx + 2);
+      for (const line of frame.split("\n")) {
+        if (!line.startsWith("data:")) continue;
+        const payload = line.slice(5).trim();
+        if (!payload) continue;
+        const ev = JSON.parse(payload) as {
+          event: string;
+          text?: string;
+          turn?: Turn;
+          detail?: string;
+        };
+        if (ev.event === "delta" && ev.text) {
+          onDelta(ev.text);
+        } else if (ev.event === "done" && ev.turn) {
+          finalTurn = ev.turn;
+        } else if (ev.event === "error") {
+          throw Error(ev.detail || "Không hoàn thành được yêu cầu này.");
+        }
+      }
+      idx = buffer.indexOf("\n\n");
+    }
+  }
+  if (!finalTurn) {
+    throw Error("Kết nối phản hồi bị ngắt giữa chừng.");
+  }
+  return finalTurn;
 }

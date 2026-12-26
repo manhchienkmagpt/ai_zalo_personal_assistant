@@ -42,9 +42,11 @@ type ListItem = {
 export function RichText({
   text,
   className = "",
+  streaming = false,
 }: {
   text: string;
   className?: string;
+  streaming?: boolean;
 }) {
   const lines = (text || "").replace(/\r\n?/g, "\n").split("\n");
   const blocks: React.ReactNode[] = [];
@@ -174,5 +176,12 @@ export function RichText({
     );
   }
 
-  return <div className={`za-md ${className}`.trim()}>{blocks}</div>;
+  return (
+    <div
+      className={`za-md ${streaming ? "za-md-streaming" : ""} ${className}`.trim()}
+    >
+      {blocks}
+      {streaming && <span className="za-cursor" aria-hidden="true" />}
+    </div>
+  );
 }

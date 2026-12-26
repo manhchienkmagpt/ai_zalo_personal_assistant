@@ -1,15 +1,17 @@
 import csv
+import json
 import re
 from datetime import date, datetime
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from . import bridge, graph
 from .importer import LIMIT, sync, upload
-from .qa import PrivateClient, ask
+from .qa import PrivateClient, ask, ask_stream
 from .store import Vault
 
 
@@ -147,6 +149,22 @@ def start(ctx: Session):
     return {"id": ctx[0].create(ctx[1])}
 
 
+class ThreadTitle(BaseModel):
+    title: str = Field(default="", max_length=120)
+
+
+@router.patch("/threads/{tid}")
+def rename_thread(tid: str, body: ThreadTitle, ctx: Session):
+    saved = ctx[0].rename(ctx[1], tid, body.title)
+    return {"id": tid, "title": saved}
+
+
+@router.delete("/threads/{tid}")
+def delete_thread(tid: str, ctx: Session):
+    ctx[0].delete_thread(ctx[1], tid)
+    return {"id": tid, "deleted": True}
+
+
 @router.get("/threads/{tid}")
 def history(tid: str, ctx: Session):
     return ctx[0].log(ctx[1], tid)
@@ -161,3 +179,24 @@ async def chat(tid: str, question: Question, req: Request, ctx: Session):
     if not question.text.strip():
         raise HTTPException(400, "Câu hỏi đang trống.")
     return await ask(ctx[0], req.app.state.zalo_client, ctx[1], tid, question.text)
+
+
+@router.post("/threads/{tid}/stream")
+async def chat_stream(tid: str, question: Question, req: Request, ctx: Session):
+    if not question.text.strip():
+        raise HTTPException(400, "Câu hỏi đang trống.")
+
+    async def events():
+        async for ev in ask_stream(
+            ctx[0], req.app.state.zalo_client, ctx[1], tid, question.text
+        ):
+            yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )

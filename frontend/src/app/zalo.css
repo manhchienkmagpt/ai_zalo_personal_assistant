@@ -1313,3 +1313,124 @@
 .za-feed .za-md-sub2::before {
   background: #cfa16d;
 }
+
+
+/* Live streaming cursor (Gemini / ChatGPT style) */
+.za-md-streaming > p.za-md-p:nth-last-child(2) {
+  display: inline;
+}
+.za-cursor {
+  display: inline-block;
+  width: 8px;
+  height: 1.05em;
+  margin-left: 3px;
+  border-radius: 2px;
+  vertical-align: -0.15em;
+  background: #8a4a28;
+  animation: za-blink-cursor 0.85s ease-in-out infinite;
+}
+.za-feed .za-cursor {
+  background: #ffd799;
+}
+@keyframes za-blink-cursor {
+  0%,
+  45% {
+    opacity: 1;
+  }
+  55%,
+  100% {
+    opacity: 0.15;
+  }
+}
+
+
+/* History thread rows with inline rename & delete */
+.za-list .za-new-thread {
+  justify-content: flex-start;
+  background: #472d20;
+  border-color: #a6764c;
+  color: #ffebd0;
+  font-weight: 600;
+}
+.za-thread-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+.za-list .za-thread-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.za-list .za-thread-main span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.za-thread-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.za-list button.za-icon-btn {
+  width: 36px;
+  min-height: 36px;
+  padding: 0;
+  justify-content: center;
+  flex-shrink: 0;
+  background: #2b1d17;
+  border-color: #5f4232;
+  color: #dec9b8;
+}
+.za-list button.za-icon-btn:hover {
+  background: #422b20;
+  border-color: #b78458;
+  color: #fff2df;
+}
+.za-list button.za-icon-danger:hover {
+  background: #5b221e;
+  border-color: #c96d62;
+  color: #ffd9d4;
+}
+.za-list button.za-thread-confirm {
+  padding: 0 10px;
+  min-height: 36px;
+  background: #7c2c24;
+  border-color: #d67668;
+  color: #ffebe8;
+  font-weight: 600;
+  font-size: 12px;
+}
+.za-list button.za-thread-confirm:hover {
+  background: #96362c;
+}
+.za-thread-edit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #2f2018;
+  border: 1px solid #bd8b5e;
+}
+.za-thread-edit input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid #6b4b38;
+  background: #1a120e;
+  color: #fff6e8;
+  font-size: 13.5px;
+  outline: none;
+}
+.za-thread-edit input:focus {
+  border-color: #efbc7f;
+}

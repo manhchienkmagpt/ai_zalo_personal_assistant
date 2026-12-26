@@ -242,3 +242,102 @@ async def test_overview_and_acronym_group_qa(vault):
     assert "[ẨN]" not in sent_payload["evidence"][0]["text"]
     assert "[TÊN]" not in sent_payload["evidence"][0]["text"]
     assert "TUPMDD team 3" in reply["answer"]
+
+
+async def test_conversational_followup_preserves_context(vault):
+    ingest(
+        vault,
+        export(
+            item(
+                id="f1",
+                conversation_id="g_team3",
+                conversation="TUPMDD team 3",
+                sender="Chiến",
+                sender_id="u0",
+                text="Phân công: Phạm Tú làm Word 30 trang, Phan Trọng Hoàn làm Slide, Huy Hoàng làm Demo.",
+            ),
+            item(
+                id="f2",
+                conversation_id="g_ct7",
+                conversation="CT7 Công nghệ thông tin KMA",
+                sender="Thầy Thuận",
+                sender_id="u9",
+                text="Thầy phân công thầy Tiến phụ trách thực tập tốt nghiệp.",
+            ),
+        ),
+        ".json",
+    )
+    tid = vault.create("a")
+    model = AsyncMock()
+    model.generate_structured.return_value = Answer(
+        answer="Trong TUPMDD team 3: Phạm Tú làm Word, Hoàn làm Slide, Hoàng làm Demo.",
+        citations=[1],
+    )
+    await ask(vault, model, "a", tid, "check nhóm TUPMDD team 3 xem phân công công việc như nào?")
+
+    model.generate_structured.reset_mock()
+    model.generate_structured.return_value = Answer(
+        answer="Cách phân công trên khá hợp lý, nhưng nên cho Tú và Hoàn rà soát chung phần nội dung.",
+        citations=[1],
+    )
+    followup = await ask(vault, model, "a", tid, "Cậu thấy tớ phân công như trên là hợp lí chưa?")
+    sent_payload = json.loads(model.generate_structured.await_args.args[0])
+    assert len(sent_payload["history"]) == 1
+    assert "Phạm Tú làm Word" in sent_payload["history"][0]["answer"]
+    assert sent_payload["evidence"][0]["group"] == "TUPMDD team 3"
+    assert "hợp lý" in followup["answer"]
+
+
+async def test_ask_stream_emits_deltas_and_hides_citation_marker(vault):
+    from app.zalo.qa import ask_stream
+
+    ingest(
+        vault,
+        export(
+            item(
+                id="s1",
+                conversation_id="g_stream",
+                conversation="TUPMDD team 3",
+                sender="Chiến",
+                sender_id="u0",
+                text="Tối nay 20h họp online chốt 10 phương pháp tối ưu.",
+            )
+        ),
+        ".json",
+    )
+    tid = vault.create("a")
+
+    class FakeStreamClient:
+        async def generate_text(self, prompt, system_prompt="", timeout=90, on_delta=None):
+            chunks = ["Tối nay **20h** ", "nhóm họp online ", "chốt bài.\n[[CITATIONS:1]]"]
+            for c in chunks:
+                if on_delta:
+                    await on_delta(c)
+            return "".join(chunks)
+
+    events = [
+        ev async for ev in ask_stream(vault, FakeStreamClient(), "a", tid, "Tối nay mấy giờ họp?")
+    ]
+    deltas = "".join(ev["text"] for ev in events if ev["event"] == "delta")
+    done = next(ev["turn"] for ev in events if ev["event"] == "done")
+    assert "20h" in deltas and "[[CITATIONS" not in deltas
+    assert "[[CITATIONS" not in done["answer"]
+    assert len(done["sources"]) == 1
+
+
+def test_rename_and_delete_thread(cfg):
+    cfg.zalo_sync_seconds = 0
+    owner = {"X-Tam-Session": "c" * 64}
+    with TestClient(create_app(cfg)) as c:
+        tid = c.post("/api/zalo/threads", headers=owner).json()["id"]
+        assert c.patch(
+            f"/api/zalo/threads/{tid}", headers=owner, json={"title": "Nhóm TUPMDD"}
+        ).json() == {"id": tid, "title": "Nhóm TUPMDD"}
+        listed = c.get("/api/zalo/threads", headers=owner).json()
+        assert listed[0]["title"] == "Nhóm TUPMDD"
+        assert c.delete(f"/api/zalo/threads/{tid}", headers=owner).json() == {
+            "id": tid,
+            "deleted": True,
+        }
+        assert c.get("/api/zalo/threads", headers=owner).json() == []
+        assert c.delete(f"/api/zalo/threads/{tid}", headers=owner).status_code == 404

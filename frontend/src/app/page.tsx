@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ArrowUp,
   BookOpen,
+  Check,
   ChevronRight,
   Database,
   Gamepad2,
@@ -10,13 +11,16 @@ import {
   LogOut,
   MessagesSquare,
   Orbit,
+  Pencil,
   Plus,
+  Trash2,
   X,
 } from "lucide-react";
 import { useAuth } from "@/components/AuthGate";
 import {
   dateTime,
   zalo,
+  zaloStream,
   type Thread,
   type Turn,
   type Status,
@@ -31,11 +35,21 @@ type Panel =
   | "Lịch sử trò chuyện"
   | "Dữ liệu Zalo"
   | "Đồ thị tri thức Zalo";
-function Transcript({ log, waiting }: { log: Turn[]; waiting: boolean }) {
+function Transcript({
+  log,
+  waiting,
+  streamQuestion,
+  streamText,
+}: {
+  log: Turn[];
+  waiting: boolean;
+  streamQuestion?: string;
+  streamText?: string;
+}) {
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
     end.current?.scrollIntoView({ block: "nearest" });
-  }, [log.length, waiting]);
+  }, [log.length, waiting, streamText]);
   return (
     <div className="za-feed">
       {!log.length && !waiting && (
@@ -59,7 +73,21 @@ function Transcript({ log, waiting }: { log: Turn[]; waiting: boolean }) {
         </div>
       ))}
       {waiting && (
-        <div role="status">Tấm đang tìm trong các nguồn trên máy…</div>
+        <div>
+          {streamQuestion && <div className="za-user">{streamQuestion}</div>}
+          {streamText ? (
+            <div className="za-reply">
+              <div className="za-avatar" />
+              <div>
+                <b>Tấm</b>
+                <small>Đang trả lời…</small>
+                <RichText text={streamText} streaming />
+              </div>
+            </div>
+          ) : (
+            <div role="status">Tấm đang tìm trong các nguồn trên máy…</div>
+          )}
+        </div>
       )}
       <div ref={end} />
     </div>
@@ -77,35 +105,49 @@ export default function Home() {
     [text, setText] = useState(""),
     [pending, setPending] = useState(""),
     [error, setError] = useState("");
+  const [streamQuestion, setStreamQuestion] = useState(""),
+    [streamShown, setStreamShown] = useState("");
+  const [editingId, setEditingId] = useState(""),
+    [editingTitle, setEditingTitle] = useState(""),
+    [confirmDeleteId, setConfirmDeleteId] = useState(""),
+    [resetKey, setResetKey] = useState(0);
   const [active, setActive] = useState(false);
   const [latest, setLatest] = useState<number>(),
     [loading, setLoading] = useState(false);
   const current = useRef(""),
-    drafts = useRef<Record<string, string>>({});
+    drafts = useRef<Record<string, string>>({}),
+    streamTarget = useRef(""),
+    streamLen = useRef(0),
+    streamFrame = useRef(0),
+    streamAbort = useRef<AbortController | null>(null),
+    stickyScroll = useRef(true);
   const modal = useRef<HTMLDialogElement>(null),
     input = useRef<HTMLTextAreaElement>(null),
     answerBox = useRef<HTMLDivElement>(null),
     generation = useRef(0);
   const turn = log.at(-1),
-    waiting = pending !== "" && pending === (tid || "new");
+    waiting = pending !== "" && pending === (tid || "new"),
+    streaming = waiting && streamShown.length > 0;
   const game = mode === "game";
   const intro = status?.count
     ? "Tớ là Tấm. Cậu muốn tìm lại tin nhắn hay tài liệu Zalo nào?"
     : "Kết nối với Zalo để tớ có thể hỗ trợ cậu nhá";
   const content = waiting
-    ? "Để mình xem lại tin nhắn nhé…"
+    ? streamShown || "Để mình xem lại tin nhắn nhé…"
     : loading
       ? "Đang mở cuộc trò chuyện…"
       : turn?.answer || intro;
-  const face = waiting
+  const face = waiting && !streaming
     ? "think"
-    : active && /Tấm đây!/i.test(content)
-      ? "wave"
-      : active && /chúc mừng|tuyệt quá|giỏi quá|vui quá/i.test(content)
-        ? "happy"
-        : active && turn
-          ? "speak"
-          : "idle";
+    : streaming
+      ? "speak"
+      : active && /Tấm đây!/i.test(content)
+        ? "wave"
+        : active && /chúc mừng|tuyệt quá|giỏi quá|vui quá/i.test(content)
+          ? "happy"
+          : active && turn
+            ? "speak"
+            : "idle";
   const title =
     threads.find((t) => t.id === tid)?.title || "Trò chuyện với Tấm";
   const historyPanel = "Lịch sử trò chuyện",
@@ -121,15 +163,32 @@ export default function Home() {
   }
   async function openThread(id: string) {
     const seq = ++generation.current;
+    streamAbort.current?.abort();
+    streamAbort.current = null;
+    cancelAnimationFrame(streamFrame.current);
+    streamFrame.current = 0;
+    streamTarget.current = "";
+    streamLen.current = 0;
+    stickyScroll.current = true;
     current.current = id;
+    setPending("");
+    setStreamShown("");
+    setStreamQuestion("");
+    setActive(false);
+    setEditingId("");
+    setConfirmDeleteId("");
     setId(id);
     setLog([]);
     setPanel(null);
+    modal.current?.close();
     setText(drafts.current[id] || "");
     setLatest(undefined);
     setError("");
     setLoading(!!id);
-    localStorage.setItem("tam.z.current", id);
+    if (!id) setResetKey((k) => k + 1);
+    if (answerBox.current) answerBox.current.scrollTop = 0;
+    if (id) localStorage.setItem("tam.z.current", id);
+    else localStorage.removeItem("tam.z.current");
     if (!id) return;
     try {
       const turns = await zalo<Turn[]>("threads/" + id);
@@ -196,8 +255,17 @@ export default function Home() {
     } else modal.current?.close();
   }, [panel]);
   useEffect(() => {
-    if (answerBox.current) answerBox.current.scrollTop = 0;
-  }, [turn?.id, waiting, loading]);
+    if (answerBox.current && !streaming) answerBox.current.scrollTop = 0;
+  }, [turn?.id, loading]);
+  useEffect(() => {
+    const el = answerBox.current;
+    if (el && streaming && stickyScroll.current) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [streamShown, streaming]);
+  useEffect(() => {
+    return () => cancelAnimationFrame(streamFrame.current);
+  }, []);
   useEffect(() => {
     if (!active) return;
     const t = setTimeout(() => setActive(false), 1900);
@@ -220,7 +288,47 @@ export default function Home() {
   }
   function open(p: Panel) {
     hideSensitive();
+    setEditingId("");
+    setConfirmDeleteId("");
     setPanel(p);
+    if (p === historyPanel) void refresh();
+  }
+  async function saveRename(id: string) {
+    const next = editingTitle.trim();
+    try {
+      const res = await zalo<{ id: string; title: string }>(
+        "threads/" + id,
+        { title: next },
+        "PATCH",
+      );
+      setThreads((list) =>
+        list.map((t) =>
+          t.id === id ? { ...t, title: res.title || t.title } : t,
+        ),
+      );
+      setEditingId("");
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  async function removeThread(id: string) {
+    try {
+      await zalo<{ id: string; deleted: boolean }>(
+        "threads/" + id,
+        undefined,
+        "DELETE",
+      );
+      setConfirmDeleteId("");
+      setEditingId("");
+      setThreads((list) => list.filter((t) => t.id !== id));
+      if (current.current === id) {
+        await openThread("");
+      }
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    }
   }
   async function submit(e?: FormEvent) {
     e?.preventDefault();
@@ -230,10 +338,43 @@ export default function Home() {
     hideSensitive();
     setError("");
     setPending(tid || "new");
+    setStreamQuestion(query);
+    setStreamShown("");
+    streamAbort.current?.abort();
+    const controller = new AbortController();
+    streamAbort.current = controller;
+    streamTarget.current = "";
+    streamLen.current = 0;
+    stickyScroll.current = true;
+    cancelAnimationFrame(streamFrame.current);
+    streamFrame.current = 0;
     setText("");
     delete drafts.current[tid];
     let id = tid;
     const seq = ++generation.current;
+    const reducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    const pump = () => {
+      if (seq !== generation.current) return;
+      const target = streamTarget.current;
+      if (streamLen.current < target.length) {
+        const remaining = target.length - streamLen.current;
+        const step = reducedMotion
+          ? remaining
+          : Math.max(2, Math.min(10, Math.ceil(remaining / 12)));
+        streamLen.current = Math.min(target.length, streamLen.current + step);
+        setStreamShown(target.slice(0, streamLen.current));
+        streamFrame.current = requestAnimationFrame(pump);
+      } else {
+        streamFrame.current = 0;
+      }
+    };
+    const kickPump = () => {
+      if (!streamFrame.current) {
+        streamFrame.current = requestAnimationFrame(pump);
+      }
+    };
     try {
       if (!id) {
         id = (await zalo<{ id: string }>("threads", {})).id;
@@ -243,7 +384,41 @@ export default function Home() {
         setPending(id);
         localStorage.setItem("tam.z.current", id);
       }
-      const answer = await zalo<Turn>("threads/" + id, { text: query });
+      const answer = await zaloStream(
+        `threads/${id}/stream`,
+        { text: query },
+        (chunk) => {
+          if (seq !== generation.current) return;
+          streamTarget.current += chunk;
+          kickPump();
+        },
+        controller.signal,
+      );
+      if (seq !== generation.current) return;
+      if (answer.answer && streamTarget.current !== answer.answer) {
+        streamTarget.current = answer.answer;
+        kickPump();
+      }
+      // Let smooth word-by-word reveal finish gracefully before locking final turn
+      if (!reducedMotion && streamLen.current < streamTarget.current.length) {
+        await new Promise<void>((resolve) => {
+          const finish = () => {
+            if (seq !== generation.current) return resolve();
+            const target = streamTarget.current;
+            if (streamLen.current >= target.length) return resolve();
+            const remaining = target.length - streamLen.current;
+            const step = Math.max(4, Math.min(18, Math.ceil(remaining / 6)));
+            streamLen.current = Math.min(
+              target.length,
+              streamLen.current + step,
+            );
+            setStreamShown(target.slice(0, streamLen.current));
+            streamFrame.current = requestAnimationFrame(finish);
+          };
+          cancelAnimationFrame(streamFrame.current);
+          streamFrame.current = requestAnimationFrame(finish);
+        });
+      }
       if (current.current === id) {
         const safeLog = await zalo<Turn[]>("threads/" + id);
         if (current.current === id) {
@@ -263,12 +438,20 @@ export default function Home() {
       }
       await refresh();
     } catch (e) {
-      if (current.current === id || !id) {
+      if (e instanceof DOMException && e.name === "AbortError") return;
+      if (seq === generation.current && (current.current === id || !id)) {
         setError((e as Error).message);
         setText(query);
       }
     } finally {
-      setPending("");
+      if (seq === generation.current) {
+        if (streamAbort.current === controller) streamAbort.current = null;
+        cancelAnimationFrame(streamFrame.current);
+        streamFrame.current = 0;
+        setStreamShown("");
+        setStreamQuestion("");
+        setPending("");
+      }
     }
   }
   const unready = loading || !!pending;
@@ -306,6 +489,7 @@ export default function Home() {
             <span>Lịch sử</span>
           </button>
           <button
+            type="button"
             aria-label="Cuộc trò chuyện mới"
             title="Cuộc trò chuyện mới"
             onClick={() => {
@@ -372,9 +556,27 @@ export default function Home() {
                 <i />
               </div>
               <div className="za-badge">Tấm</div>
-              <div className="za-answer" ref={answerBox} aria-live="polite">
-                <div key={turn?.id ?? "intro"} className="za-answer-body">
-                  <RichText text={content} />
+              <div
+                className="za-answer"
+                ref={answerBox}
+                aria-live="polite"
+                onScroll={(e) => {
+                  const el = e.currentTarget;
+                  stickyScroll.current =
+                    el.scrollHeight - el.scrollTop - el.clientHeight < 72;
+                }}
+              >
+                <div
+                  key={
+                    waiting
+                      ? "body-stream"
+                      : turn
+                        ? `body-${turn.id}`
+                        : `body-intro-${resetKey}`
+                  }
+                  className="za-answer-body"
+                >
+                  <RichText text={content} streaming={streaming} />
                 </div>
                 {!waiting && turn?.private && latest === turn.id && (
                   <p className="za-sensitive">
@@ -382,7 +584,7 @@ export default function Home() {
                   </p>
                 )}
                 {!waiting && turn ? (
-                  <Sources key={turn.id} turn={turn} />
+                  <Sources key={`src-${turn.id}`} turn={turn} />
                 ) : (
                   !waiting &&
                   !loading && (
@@ -410,7 +612,12 @@ export default function Home() {
           </>
         ) : (
           <div className="za-chat">
-            <Transcript log={log} waiting={waiting} />
+            <Transcript
+              log={log}
+              waiting={waiting}
+              streamQuestion={streamQuestion}
+              streamText={streamShown}
+            />
             {error && <p role="alert">{error}</p>}
             {composer}
           </div>
@@ -434,20 +641,121 @@ export default function Home() {
           </div>
           {panel === historyPanel ? (
             <div className="za-list">
-              <button onClick={() => openThread("")}>
+              <button
+                type="button"
+                className="za-new-thread"
+                onClick={() => void openThread("")}
+              >
                 <Plus />
                 Cuộc trò chuyện mới
               </button>
-              {threads.map((t) => (
-                <button
-                  key={t.id}
-                  aria-current={t.id === tid}
-                  onClick={() => openThread(t.id)}
-                >
-                  <span>{t.title}</span>
-                  <small>{dateTime(t.updated)}</small>
-                </button>
-              ))}
+              {threads.map((t) =>
+                editingId === t.id ? (
+                  <form
+                    key={t.id}
+                    className="za-thread-edit"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void saveRename(t.id);
+                    }}
+                  >
+                    <input
+                      type="text"
+                      autoFocus
+                      maxLength={100}
+                      value={editingTitle}
+                      placeholder="Nhập tên cuộc trò chuyện…"
+                      onChange={(e) => setEditingTitle(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") setEditingId("");
+                      }}
+                    />
+                    <button
+                      type="submit"
+                      aria-label="Lưu tên"
+                      title="Lưu tên"
+                      className="za-icon-btn"
+                    >
+                      <Check size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Hủy sửa tên"
+                      title="Hủy"
+                      className="za-icon-btn"
+                      onClick={() => setEditingId("")}
+                    >
+                      <X size={16} />
+                    </button>
+                  </form>
+                ) : (
+                  <div
+                    key={t.id}
+                    className="za-thread-row"
+                    data-current={t.id === tid ? "true" : undefined}
+                  >
+                    <button
+                      type="button"
+                      className="za-thread-main"
+                      aria-current={t.id === tid}
+                      onClick={() => void openThread(t.id)}
+                    >
+                      <span>{t.title}</span>
+                      <small>{dateTime(t.updated)}</small>
+                    </button>
+                    <div className="za-thread-actions">
+                      {confirmDeleteId === t.id ? (
+                        <>
+                          <button
+                            type="button"
+                            className="za-thread-confirm"
+                            onClick={() => void removeThread(t.id)}
+                          >
+                            Xóa?
+                          </button>
+                          <button
+                            type="button"
+                            className="za-icon-btn"
+                            aria-label="Hủy xóa"
+                            title="Hủy"
+                            onClick={() => setConfirmDeleteId("")}
+                          >
+                            <X size={15} />
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            className="za-icon-btn"
+                            aria-label="Đổi tên cuộc trò chuyện"
+                            title="Đổi tên"
+                            onClick={() => {
+                              setConfirmDeleteId("");
+                              setEditingId(t.id);
+                              setEditingTitle(t.title);
+                            }}
+                          >
+                            <Pencil size={15} />
+                          </button>
+                          <button
+                            type="button"
+                            className="za-icon-btn za-icon-danger"
+                            aria-label="Xóa cuộc trò chuyện"
+                            title="Xóa"
+                            onClick={() => {
+                              setEditingId("");
+                              setConfirmDeleteId(t.id);
+                            }}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                ),
+              )}
             </div>
           ) : panel === journalPanel ? (
             <Transcript

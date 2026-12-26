@@ -10,7 +10,7 @@ from threading import Lock
 
 from app.db.models import now, stamp
 
-from .privacy import protect, unseal, words
+from .privacy import protect, seal, unseal, words
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS vault (key BLOB NOT NULL);
@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS terms (
  PRIMARY KEY(term,source)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS by_source ON terms(source);
 CREATE TABLE IF NOT EXISTS inputs (id TEXT PRIMARY KEY, signature TEXT, watermark TEXT, seen TEXT, retry INTEGER);
-CREATE TABLE IF NOT EXISTS threads (id TEXT PRIMARY KEY, owner TEXT, created TEXT);
+CREATE TABLE IF NOT EXISTS threads (id TEXT PRIMARY KEY, owner TEXT, created TEXT, title BLOB);
 CREATE TABLE IF NOT EXISTS turns (
  id INTEGER PRIMARY KEY AUTOINCREMENT, thread TEXT REFERENCES threads(id) ON DELETE CASCADE,
  created TEXT, body BLOB);
@@ -108,6 +108,9 @@ class Vault:
         self.epoch = 0
         with self.db() as db:
             db.executescript(SCHEMA)
+            cols = {r[1] for r in db.execute("PRAGMA table_info(threads)").fetchall()}
+            if "title" not in cols:
+                db.execute("ALTER TABLE threads ADD COLUMN title BLOB")
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT key FROM vault").fetchone()
             if row:
@@ -162,17 +165,35 @@ class Vault:
     def create(self, owner):
         tid = secrets.token_hex(16)
         with self.db(True) as db:
-            db.execute("INSERT INTO threads VALUES(?,?,?)", (tid, owner, stamp(self.clock())))
+            db.execute(
+                "INSERT INTO threads(id,owner,created,title) VALUES(?,?,?,NULL)",
+                (tid, owner, stamp(self.clock())),
+            )
         return tid
 
     def verify(self, db, owner, tid):
         if not db.execute("SELECT 1 FROM threads WHERE id=? AND owner=?", (tid, owner)).fetchone():
             raise KeyError(tid)
 
+    def rename(self, owner, tid, title: str):
+        clean_title = " ".join((title or "").split())[:100]
+        with self.db(True) as db:
+            self.verify(db, owner, tid)
+            db.execute(
+                "UPDATE threads SET title=? WHERE id=? AND owner=?",
+                (seal(clean_title) if clean_title else None, tid, owner),
+            )
+        return clean_title
+
+    def delete_thread(self, owner, tid):
+        with self.db(True) as db:
+            self.verify(db, owner, tid)
+            db.execute("DELETE FROM threads WHERE id=? AND owner=?", (tid, owner))
+
     def threads(self, owner):
         with self.db(True) as db:
             rows = db.execute(
-                """SELECT t.id,m.body,coalesce(m.created,t.created) updated FROM threads t
+                """SELECT t.id,t.title,m.body,coalesce(m.created,t.created) updated FROM threads t
             LEFT JOIN turns m ON m.id=(SELECT max(id) FROM turns WHERE thread=t.id)
             WHERE t.owner=? ORDER BY updated DESC""",
                 (owner,),
@@ -180,7 +201,15 @@ class Vault:
             return [
                 {
                     "id": r["id"],
-                    "title": unseal(r["body"])["question"][:70] if r["body"] else "Cuộc trò chuyện",
+                    "title": (
+                        unseal(r["title"])
+                        if r["title"]
+                        else (
+                            unseal(r["body"])["question"][:70]
+                            if r["body"]
+                            else "Cuộc trò chuyện"
+                        )
+                    ),
                     "updated": r["updated"],
                 }
                 for r in rows
