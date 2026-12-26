@@ -1,4 +1,6 @@
-const form = document.querySelector("form"),
+const setup = document.querySelector("#setup"),
+  quickButton = document.querySelector("#quick"),
+  form = document.querySelector("form"),
   input = document.querySelector("input"),
   tools = document.querySelector("#tools"),
   recentButton = document.querySelector("#recent"),
@@ -23,13 +25,15 @@ async function activeZaloTab() {
 async function sendToZalo(type, extra = {}) {
   const tab = await activeZaloTab();
   if (!tab?.id) {
-    output.textContent = "Hãy mở tab chat.zalo.me trước khi quét.";
-    return;
+    output.textContent = "Hãy mở tab chat.zalo.me rồi bấm quét nhé.";
+    return false;
   }
   try {
     await chrome.tabs.sendMessage(tab.id, { type, ...extra });
+    return true;
   } catch {
-    output.textContent = "Tải lại tab chat.zalo.me rồi thử lại.";
+    output.textContent = "Hãy tải lại tab chat.zalo.me (F5) rồi thử lại.";
+    return false;
   }
 }
 
@@ -41,7 +45,7 @@ async function render() {
     "note",
   ]);
   const paired = !!token;
-  form.hidden = paired;
+  setup.hidden = paired;
   tools.hidden = !paired;
   pauseButton.hidden = !paired;
   stopButton.hidden = !paired || !crawling;
@@ -58,6 +62,28 @@ async function render() {
         : "Tự động bật";
   output.textContent = paused ? "Đang tạm dừng." : note || "";
 }
+
+quickButton.onclick = async () => {
+  quickButton.disabled = true;
+  output.textContent = "Đang kết nối với máy chủ Tấm…";
+  try {
+    const result = await chrome.runtime.sendMessage({ type: "quick_pair" });
+    if (result?.error) {
+      output.textContent = result.error;
+      return;
+    }
+    await render();
+    const tab = await activeZaloTab();
+    if (tab?.id) {
+      await sendToZalo("sync_recent", { limit: 12 });
+    } else {
+      output.textContent =
+        "Đã kết nối Tấm! Mở chat.zalo.me để tin nhắn tự động đồng bộ.";
+    }
+  } finally {
+    quickButton.disabled = false;
+  }
+};
 
 form.onsubmit = async (e) => {
   e.preventDefault();

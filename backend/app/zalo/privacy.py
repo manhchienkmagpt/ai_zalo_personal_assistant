@@ -121,20 +121,40 @@ LABELS = {
     "EMAIL": r"email|e-mail|địa chỉ mail",
     "ĐỊA CHỈ": r"địa chỉ|nhà ở đâu",
 }
-URL = re.compile(r"(?i)(?:https?://|www\.)\S+|[a-z]:[\\/][^\n]+|(?:[\w.-]+[\\/])+[\w.-]+\.\w+")
+URL = re.compile(r"(?i)(?:https?://|www\.)\S+|[a-z]:\\[^\s\n]+")
 CAP = "".join(chr(i) for i in range(0x1EFA) if chr(i).isupper() and chr(i).isalpha())
-NAME = re.compile(rf"(?<![\w\[])(?:[{CAP}][^\W\d_]+\s+){{1,4}}[{CAP}][^\W\d_]+\b")
-NUM = re.compile(r"(?<!\w)\d(?:[ .-]?\d){3,}(?!\w)")
+_VN_SURNAMES = (
+    "Nguyễn|Trần|Lê|Phạm|Hoàng|Huỳnh|Phan|Vũ|Võ|Đặng|Bùi|Đỗ|Hồ|Ngô|Dương|Lý|"
+    "Đinh|Đào|Đoàn|Trịnh|Tạ|Mai|Trương|Lưu|Cao|Lương|Châu|Tô|Hà|Thái|Phùng|Quách|"
+    "Vương|Tăng|Lâm|Nghiêm|Kiều|Triệu|Lại"
+)
+NAME = re.compile(
+    rf"(?<![\w\[])(?:{_VN_SURNAMES})(?:\s+[{CAP}][^\W\d_]+){{1,3}}\b"
+)
+NUM = re.compile(r"(?<!\w)\d(?:[ .-]?\d){5,}(?!\w)")
 
 
 def strip_secrets(text):
     return clean(SECRET.sub("[ĐÃ CHẶN]", unicodedata.normalize("NFC", text)))
 
 
-def redact(text, names=None):
+def redact_sensitive(text):
+    """Redact only secrets, links, and structured PII while keeping Vietnamese prose intact."""
     text = URL.sub("[LIÊN KẾT]", strip_secrets(text))
     for label, pattern in PATTERNS.items():
         text = pattern.sub("[" + label + "]", text)
+    return NUM.sub("[SỐ]", text)
+
+
+def redact_group(text):
+    """Keep group/course names readable while removing secrets and PII."""
+    return redact_sensitive(text or "")
+
+
+def redact(text, names=None, mask_names=False):
+    text = redact_sensitive(text)
+    if not mask_names:
+        return text
     for name, alias in sorted((names or {}).items(), key=lambda p: -len(p[0])):
         if name:
             text = re.sub(
@@ -143,8 +163,7 @@ def redact(text, names=None):
                 text,
                 flags=re.IGNORECASE,
             )
-    text = NAME.sub("[TÊN]", text)
-    return NUM.sub("[SỐ]", text)
+    return NAME.sub("[TÊN]", text)
 
 
 # A closed vocabulary keeps unknown free-form strings (including identifiers,
@@ -350,25 +369,11 @@ ITEMS = re.compile(
 )
 
 
-def outbound(text):
-    text = re.sub(r"\b([01]?\d|2[0-3])\s+giờ\b", r"\1h", text)
-    result = []
-    for tok in ITEMS.findall(text):
-        if (
-            tok.startswith("[")
-            or tok.startswith("PERSON_")
-            and re.fullmatch("PERSON_[0-9a-f]{12}", tok)
-        ):
-            result.append(tok)
-        elif (
-            tok.lower() in SAFE
-            or tok in "?.!,"
-            or (tok[0].isdigit() and re.fullmatch(r"\d{1,2}(?:[:h]\d{2}|h|/\d{1,2})", tok))
-        ):
-            result.append(tok.lower())
-        elif not result or result[-1] != "[ẨN]":
-            result.append("[ẨN]")
-    return " ".join(result)
+def outbound(text, mask_names=False):
+    """Prepare sanitized text for LLM: preserve Vietnamese meaning while keeping secrets & PII out."""
+    text = redact(text, mask_names=mask_names)
+    text = re.sub(r"\b([01]?\d|2[0-3])\s+giờ\b", r"\1h", text, flags=re.IGNORECASE)
+    return re.sub(r"[ \t]+", " ", text).strip()
 
 
 def single_value(field, text):

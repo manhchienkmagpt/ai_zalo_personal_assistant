@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     zalo_files_dir: str = ""
     zalo_sync_seconds: int = Field(3600, ge=0)
     zalo_ai: bool = True
+    zalo_mask_names: bool = False
     telegram_voice_reply: bool = False
     store_originals: bool = False
     app_password: SecretStr = SecretStr("")

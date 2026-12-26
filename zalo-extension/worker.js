@@ -57,6 +57,23 @@ async function handle(message, sender) {
     "syncedTotal",
   ]);
 
+  if (popup && message.type === "quick_pair") {
+    const result = await post("quick-pair", {}, {});
+    if (!result?.token)
+      return {
+        error:
+          "Không ghép nối nhanh được. Kiểm tra Tấm đang chạy trên máy này hoặc dùng mã ghép nối thủ công.",
+      };
+    await storage.set({
+      token: result.token,
+      paused: false,
+      crawling: false,
+      note: "Đã kết nối! Đang chờ đồng bộ từ chat.zalo.me.",
+    });
+    await refreshBadge();
+    return { ok: true };
+  }
+
   if (popup && message.type === "pair") {
     const result = await post("pair", { "X-Tam-Code": message.code }, {});
     if (!result?.token) return { error: "Mã sai hoặc đã hết hạn." };

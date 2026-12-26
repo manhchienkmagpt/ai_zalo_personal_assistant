@@ -8,7 +8,7 @@
   let crawl = { active: false, stop: false, status: "" };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  async function scan() {
+  async function scan(hint = {}) {
     timer = undefined;
     if (running || document.hidden) return { pushed: 0 };
     running = true;
@@ -20,11 +20,11 @@
         lastNote = "";
         return { pushed: 0 };
       }
-      const { rows, note, conversation } = readZaloView();
+      const { rows, note, conversation, diag } = readZaloView(hint);
       if (!rows) {
         if (note && note !== lastNote) await send("note", { note });
         lastNote = note || "";
-        return { pushed: 0, conversation };
+        return { pushed: 0, conversation, note, diag };
       }
       const updates = [];
       for (const row of rows) {
@@ -51,7 +51,7 @@
           if (recent.size > 4000) recent.delete(recent.keys().next().value);
         }
       }
-      return { pushed, conversation, totalVisible: rows.length };
+      return { pushed, conversation, totalVisible: rows.length, diag };
     } catch {
       if (!chrome.runtime?.id) {
         observer.disconnect();
@@ -65,6 +65,7 @@
 
   function findScrollable() {
     const candidates = [
+      document.querySelector("#messageViewContainer > .transform-gpu"),
       document.querySelector("#messageViewScroll"),
       document.querySelector("#messageViewContainer"),
       document.querySelector("#messageView"),
@@ -72,6 +73,18 @@
       document.querySelector(".chat-message-list"),
       document.querySelector("[role='log']"),
     ].filter(Boolean);
+    for (const el of candidates) {
+      let cur = el;
+      for (let d = 0; d < 4 && cur; d++) {
+        const overflowY = getComputedStyle(cur).overflowY;
+        if (
+          cur.scrollHeight > cur.clientHeight + 20 &&
+          (overflowY === "scroll" || overflowY === "auto")
+        )
+          return cur;
+        cur = cur.parentElement;
+      }
+    }
     for (const el of candidates) {
       let cur = el;
       for (let d = 0; d < 4 && cur; d++) {
@@ -147,11 +160,15 @@
     let totalPushed = 0;
     let visited = 0;
     try {
-      const items = Array.from(
-        document.querySelectorAll(
-          ".conv-item, .msg-item, [data-id='div_Main_ConvItem']",
-        ),
-      ).filter(
+      const rawItems = Array.from(document.querySelectorAll(".conv-item"));
+      const fallbackItems = rawItems.length
+        ? rawItems
+        : Array.from(
+            document.querySelectorAll(
+              ".msg-item, [data-id='div_TabMsg_ThrdChItem']",
+            ),
+          );
+      const items = fallbackItems.filter(
         (el) =>
           !!el.getClientRects().length &&
           getComputedStyle(el).visibility === "visible",
@@ -164,10 +181,27 @@
         return;
       }
       const list = items.slice(0, maxChats);
+      let lastDiag = "";
       for (let i = 0; i < list.length && !crawl.stop && !document.hidden; i++) {
-        list[i].click();
+        const item = list[i];
+        const hint = {
+          conversation: (
+            item.querySelector(
+              ".conv-item-title__name .truncate, .conv-item-title__name, .conv-item-title, .truncate",
+            )?.innerText || ""
+          )
+            .split("\n")[0]
+            .trim(),
+          sidebarTime: (
+            item.querySelector(
+              ".conv-item-title__more .preview-time, .conv-item-title__more, .conv-item__time, .msg-item__time, time",
+            )?.innerText || ""
+          ).trim(),
+        };
+        item.click();
         await sleep(1200);
-        const res = await scan();
+        const res = await scan(hint);
+        if (res.diag) lastDiag = res.diag;
         totalPushed += res.pushed;
         visited += 1;
         // Gently scroll up 2 steps to capture recent messages above the fold
@@ -176,19 +210,22 @@
           for (let s = 0; s < 2 && !crawl.stop; s++) {
             box.scrollTop = Math.max(0, box.scrollTop - 600);
             await sleep(550);
-            const more = await scan();
+            const more = await scan(hint);
+            if (more.diag) lastDiag = more.diag;
             totalPushed += more.pushed;
           }
           box.scrollTop = box.scrollHeight;
         }
         await reportCrawl(
-          `Đồng bộ ${visited}/${list.length} · ${res.conversation || "Hội thoại"} (+${totalPushed} tin)`,
+          `Đồng bộ ${visited}/${list.length} · ${res.conversation || hint.conversation || "Hội thoại"} (+${totalPushed} tin)`,
         );
       }
       await reportCrawl(
         crawl.stop
           ? `Đã dừng · quét ${visited} hội thoại (+${totalPushed} tin).`
-          : `Hoàn tất · đã quét ${visited} hội thoại gần đây (+${totalPushed} tin).`,
+          : totalPushed
+            ? `Hoàn tất · đã quét ${visited} hội thoại gần đây (+${totalPushed} tin).`
+            : `Hoàn tất · đã quét ${visited} hội thoại (+0 tin · ${lastDiag || "không đọc được khung chat"}).`,
       );
     } finally {
       crawl.active = false;

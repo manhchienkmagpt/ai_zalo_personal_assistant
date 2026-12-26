@@ -95,6 +95,7 @@ def test_skip_snapshot_retry_and_edit(vault):
 
 
 async def test_alias_and_disclosure(vault):
+    vault.cfg.zalo_mask_names = True
     tid = vault.create("a")
     row = item(text="Minh đã chuyển 5 triệu học phí. Liên hệ 0912345678. OTP 883100")
     ingest(vault, export(row), ".json")
@@ -181,3 +182,63 @@ def test_private_command_and_filter(cfg):
     assert "read_file(*)" in cmd[-1] and "mcp(*)" in cmd[-1]
     masked = outbound(redact("Hạn nộp báo cáo 17h thứ Sáu. Email abc@uni.edu.vn, số 0987654321."))
     assert "17h" in masked and "0987654321" not in masked and "uni" not in masked
+    assert "[ẨN]" not in masked and "báo cáo" in masked
+
+
+async def test_overview_and_acronym_group_qa(vault):
+    ingest(
+        vault,
+        export(
+            item(
+                id="m1",
+                conversation_id="g1",
+                conversation="TUPMDD team 3",
+                sender="Trần Lan",
+                sender_id="u1",
+                text="Tuần sau nhóm mình báo cáo slide tối ưu phần mềm di động tối thứ Năm nhé.",
+            ),
+            item(
+                id="m2",
+                conversation_id="g2",
+                conversation="CT7 Công nghệ thông tin KMA",
+                sender="Lê Hùng",
+                sender_id="u2",
+                text="Thông báo đăng ký thực tập tốt nghiệp trước 20/06/2026.",
+            ),
+        ),
+        ".json",
+    )
+    tid = vault.create("a")
+    greet = await ask(vault, None, "a", tid, "hello cậu")
+    assert "2 tin nhắn" in greet["answer"] and "2 hội thoại" in greet["answer"]
+
+    model = AsyncMock()
+    model.generate_structured.return_value = Answer(
+        answer="Cậu đang có nhóm TUPMDD team 3 và CT7 Công nghệ thông tin KMA.",
+        citations=[1, 2],
+    )
+    overview = await ask(vault, model, "a", tid, "Tớ đang tham gia các nhóm học tập nào vậy?")
+    sent_payload = json.loads(model.generate_structured.await_args.args[0])
+    assert any(g["group"] == "TUPMDD team 3" for g in sent_payload["groups"])
+    assert any(g["group"] == "CT7 Công nghệ thông tin KMA" for g in sent_payload["groups"])
+    assert "TUPMDD team 3" in overview["answer"]
+
+    model.generate_structured.reset_mock()
+    model.generate_structured.return_value = Answer(
+        answer="Trong nhóm TUPMDD team 3, tuần sau báo cáo slide vào tối thứ Năm.",
+        citations=[1],
+    )
+    reply = await ask(
+        vault,
+        model,
+        "a",
+        tid,
+        "Thì trong nhóm tối ưu phần mềm di động ấy, sắp tới bọn tớ phải báo cáo mà đúng không?",
+    )
+    sent_payload = json.loads(model.generate_structured.await_args.args[0])
+    assert sent_payload["evidence"][0]["group"] == "TUPMDD team 3"
+    assert sent_payload["evidence"][0]["sender"] == "Trần Lan"
+    assert "slide" in sent_payload["evidence"][0]["text"]
+    assert "[ẨN]" not in sent_payload["evidence"][0]["text"]
+    assert "[TÊN]" not in sent_payload["evidence"][0]["text"]
+    assert "TUPMDD team 3" in reply["answer"]

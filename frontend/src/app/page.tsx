@@ -23,29 +23,8 @@ import {
 } from "@/lib/zalo";
 import { DataPanel, Sources } from "@/components/ZaloSources";
 import { ZaloGraph } from "@/components/ZaloGraph";
+import { RichText } from "@/components/RichText";
 import "./zalo.css";
-
-function pages(text: string) {
-  const lines: string[] = [];
-  for (const paragraph of text.split(/\n+/)) {
-    let part = "";
-    for (const s of paragraph.split(/(?<=[.!?…])\s+/)) {
-      for (const word of s.split(/\s+/)) {
-        if (part.length + word.length > 155 && part) {
-          lines.push(part);
-          part = "";
-        }
-        part += (part ? " " : "") + word;
-      }
-      if (part.length > 102) {
-        lines.push(part);
-        part = "";
-      }
-    }
-    if (part) lines.push(part);
-  }
-  return lines.length ? lines : [""];
-}
 
 type Panel =
   | "Nhật ký trò chuyện"
@@ -72,7 +51,7 @@ function Transcript({ log, waiting }: { log: Turn[]; waiting: boolean }) {
             <div>
               <b>Tấm</b>
               <small>{dateTime(t.created)}</small>
-              <p>{t.answer}</p>
+              <RichText text={t.answer} />
               {t.private && <p className="za-sensitive">{t.private}</p>}
               <Sources turn={t} />
             </div>
@@ -98,16 +77,14 @@ export default function Home() {
     [text, setText] = useState(""),
     [pending, setPending] = useState(""),
     [error, setError] = useState("");
-  const [page, setPage] = useState(0),
-    [count, setCount] = useState(0),
-    [active, setActive] = useState(false);
+  const [active, setActive] = useState(false);
   const [latest, setLatest] = useState<number>(),
     [loading, setLoading] = useState(false);
   const current = useRef(""),
-    drafts = useRef<Record<string, string>>({}),
-    positions = useRef<Record<string, [number, number]>>({});
+    drafts = useRef<Record<string, string>>({});
   const modal = useRef<HTMLDialogElement>(null),
     input = useRef<HTMLTextAreaElement>(null),
+    answerBox = useRef<HTMLDivElement>(null),
     generation = useRef(0);
   const turn = log.at(-1),
     waiting = pending !== "" && pending === (tid || "new");
@@ -120,19 +97,13 @@ export default function Home() {
     : loading
       ? "Đang mở cuộc trò chuyện…"
       : turn?.answer || intro;
-  const parts = turn ? pages(content) : [content],
-    idx = Math.min(page, parts.length - 1),
-    line = parts[idx];
-  const chars = Array.from(line.normalize("NFC")),
-    typing = count < chars.length && game && !waiting && !loading,
-    more = idx + 1 < parts.length;
   const face = waiting
     ? "think"
-    : (!turn && typing && count > 12) || (active && /Tấm đây!/i.test(content))
+    : active && /Tấm đây!/i.test(content)
       ? "wave"
       : active && /chúc mừng|tuyệt quá|giỏi quá|vui quá/i.test(content)
         ? "happy"
-        : typing && turn
+        : active && turn
           ? "speak"
           : "idle";
   const title =
@@ -150,8 +121,6 @@ export default function Home() {
   }
   async function openThread(id: string) {
     const seq = ++generation.current;
-    if (current.current !== id)
-      positions.current[current.current] = [page, count];
     current.current = id;
     setId(id);
     setLog([]);
@@ -160,16 +129,12 @@ export default function Home() {
     setLatest(undefined);
     setError("");
     setLoading(!!id);
-    setPage(0);
-    setCount(0);
     localStorage.setItem("tam.z.current", id);
     if (!id) return;
     try {
       const turns = await zalo<Turn[]>("threads/" + id);
       if (seq !== generation.current) return;
       setLog(turns);
-      setPage(positions.current[id]?.[0] || 0);
-      setCount(positions.current[id]?.[1] ?? Infinity);
     } catch (e) {
       if (seq === generation.current) setError((e as Error).message);
     } finally {
@@ -231,57 +196,13 @@ export default function Home() {
     } else modal.current?.close();
   }, [panel]);
   useEffect(() => {
-    if (!typing || panel) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      setCount(Infinity);
-      return;
-    }
-    const t = setInterval(() => setCount((n) => n + 1), 26);
-    return () => clearInterval(t);
-  }, [typing, line, panel]);
+    if (answerBox.current) answerBox.current.scrollTop = 0;
+  }, [turn?.id, waiting, loading]);
   useEffect(() => {
     if (!active) return;
     const t = setTimeout(() => setActive(false), 1900);
     return () => clearTimeout(t);
   }, [active]);
-  function advance() {
-    if (typing) setCount(Infinity);
-    else if (more) {
-      setPage(idx + 1);
-      setCount(0);
-    } else if (parts.length > 1) {
-      setPage(0);
-      setCount(0);
-    }
-  }
-  useEffect(() => {
-    function key(e: KeyboardEvent) {
-      if (
-        !game ||
-        panel ||
-        waiting ||
-        e.code !== "Space" ||
-        e.ctrlKey ||
-        e.altKey ||
-        e.metaKey
-      )
-        return;
-      if (
-        (e.target as HTMLElement)?.closest(
-          "textarea,input,select,summary,a,button:not(.za-line):not(.za-next),[contenteditable]",
-        )
-      )
-        return;
-      e.preventDefault();
-      if (
-        !e.repeat &&
-        (typing || more || (e.target as HTMLElement)?.closest(".za-next"))
-      )
-        advance();
-    }
-    document.addEventListener("keydown", key);
-    return () => document.removeEventListener("keydown", key);
-  });
   function switchMode() {
     const to = game ? "chat" : "game";
     setMode(to);
@@ -337,12 +258,9 @@ export default function Home() {
             ),
           );
           setLatest(answer.id);
-          setPage(0);
-          setCount(0);
           setActive(true);
         }
       }
-      delete positions.current[id];
       await refresh();
     } catch (e) {
       if (current.current === id || !id) {
@@ -454,57 +372,36 @@ export default function Home() {
                 <i />
               </div>
               <div className="za-badge">Tấm</div>
-              <button
-                type="button"
-                aria-label={line}
-                className="za-line"
-                onClick={() => {
-                  if (typing || more) advance();
-                }}
-              >
-                <span key={line} aria-live="polite" className="za-sr">
-                  {line}
-                </span>
-                <span aria-hidden="true">
-                  {typing ? chars.slice(0, count).join("") : line}
-                  {typing && <i />}
-                </span>
-              </button>
-              {!waiting && turn?.private && latest === turn.id && (
-                <p className="za-sensitive">
-                  {turn.private} · Chỉ hiện trên máy này
-                </p>
-              )}
-              <div className="za-foot">
+              <div className="za-answer" ref={answerBox} aria-live="polite">
+                <div key={turn?.id ?? "intro"} className="za-answer-body">
+                  <RichText text={content} />
+                </div>
+                {!waiting && turn?.private && latest === turn.id && (
+                  <p className="za-sensitive">
+                    {turn.private} · Chỉ hiện trên máy này
+                  </p>
+                )}
                 {!waiting && turn ? (
                   <Sources key={turn.id} turn={turn} />
                 ) : (
                   !waiting &&
                   !loading && (
-                    <button
-                      className="za-start"
-                      onClick={() => open("Dữ liệu Zalo")}
-                    >
-                      <Database />
-                      {status?.count
-                        ? status.count + " tin nhắn · " + status.files + " tệp"
-                        : "Kết nối Zalo"}
-                      <ChevronRight />
-                    </button>
+                    <div className="za-foot">
+                      <button
+                        className="za-start"
+                        onClick={() => open("Dữ liệu Zalo")}
+                      >
+                        <Database />
+                        {status?.count
+                          ? status.count +
+                            " tin nhắn · " +
+                            status.files +
+                            " tệp"
+                          : "Kết nối Zalo"}
+                        <ChevronRight />
+                      </button>
+                    </div>
                   )
-                )}
-                {(typing || parts.length > 1) && (
-                  <div className="za-controls">
-                    {parts.length > 1 && (
-                      <span>
-                        {idx + 1} / {parts.length}
-                      </span>
-                    )}
-                    <button type="button" className="za-next" onClick={advance}>
-                      {typing ? "Hiện hết" : more ? "Tiếp" : "Đọc lại"}
-                      <span className="za-tri" aria-hidden="true" />
-                    </button>
-                  </div>
                 )}
               </div>
               {error && <p role="alert">{error}</p>}
@@ -580,8 +477,6 @@ export default function Home() {
                   await refresh();
                   if (tid) {
                     setLog(await zalo<Turn[]>("threads/" + tid));
-                    setPage(0);
-                    setCount(Infinity);
                   }
                 }}
               />

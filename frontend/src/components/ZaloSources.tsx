@@ -17,31 +17,52 @@ import { dateTime, zalo, Report, Status, Turn } from "@/lib/zalo";
 import Link from "next/link";
 
 export function Sources({ turn }: { turn: Turn }) {
+  const [open, setOpen] = useState(false);
+  if (!turn.sources.length) return null;
   return (
-    <div className="za-sources">
-      {turn.sources.map((s, i) => (
-        <details key={i}>
-          <summary>
-            {s.file ? <FileText /> : <BookOpen />}
-            <span>
-              {s.group} · {dateTime(s.sent)}
-            </span>
-            <ChevronDown />
-          </summary>
-          <div className="za-quote">
-            <b>{s.file || "Trích tin nhắn Zalo"}</b>
-            {s.text}
-            <div>
-              <small>
-                {s.watermark
-                  ? "Nguồn ghi nhận lúc " + dateTime(s.watermark)
-                  : "Chưa rõ thời điểm xuất"}
-              </small>
-            </div>
-          </div>
-        </details>
-      ))}
-      {turn.engine && <small>{turn.engine}</small>}
+    <div className="za-source-wrap">
+      <div className="za-source-bar">
+        <button
+          type="button"
+          className="za-source-toggle"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+        >
+          <BookOpen size={13} />
+          <span>Source ({turn.sources.length})</span>
+          <ChevronDown size={13} className={open ? "za-rot" : ""} />
+        </button>
+      </div>
+      {open && turn.sources.length > 0 && (
+        <div className="za-source-list">
+          {turn.sources.map((s, i) => (
+            <details key={i}>
+              <summary>
+                {s.file ? <FileText /> : <BookOpen />}
+                <span>
+                  {s.group}
+                  {s.sender && !s.sender.startsWith("PERSON_")
+                    ? " · " + s.sender
+                    : ""}{" "}
+                  · {dateTime(s.sent)}
+                </span>
+                <ChevronDown />
+              </summary>
+              <div className="za-quote">
+                <b>{s.file || s.sender || "Trích tin nhắn Zalo"}</b>
+                {s.text}
+                <div>
+                  <small>
+                    {s.watermark
+                      ? "Nguồn ghi nhận lúc " + dateTime(s.watermark)
+                      : "Chưa rõ thời điểm xuất"}
+                  </small>
+                </div>
+              </div>
+            </details>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -146,8 +167,9 @@ function WebSync({
               Sao chép đường dẫn tiện ích
             </button>
             <p>
-              3. Bấm <b>Tạo mã ghép nối</b> bên dưới, mở biểu tượng tiện ích Tấm
-              rồi dán mã. Sau đó mở{" "}
+              3. Mở biểu tượng tiện ích Tấm rồi bấm{" "}
+              <b>Kết nối &amp; đồng bộ ngay (1 bấm)</b> (không cần sao chép mã
+              khi chạy trên máy này). Sau đó mở{" "}
               <a
                 className="za-inline-link"
                 href="https://chat.zalo.me/"

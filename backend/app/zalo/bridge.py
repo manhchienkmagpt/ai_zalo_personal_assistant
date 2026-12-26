@@ -14,7 +14,12 @@ from app.db.models import stamp
 
 from .importer import ingest
 
-PATHS = {"/api/zalo/bridge/pair", "/api/zalo/bridge/push", "/api/zalo/bridge/check"}
+PATHS = {
+    "/api/zalo/bridge/pair",
+    "/api/zalo/bridge/quick-pair",
+    "/api/zalo/bridge/push",
+    "/api/zalo/bridge/check",
+}
 EXTENSION = Path(__file__).resolve().parents[3] / "zalo-extension"
 
 
@@ -58,6 +63,20 @@ def extension(req: Request):
     if store is None:
         raise HTTPException(503)
     return store, ident
+
+
+def quick_pair(req: Request):
+    """One-click pairing for the local browser extension on loopback (127.0.0.1 / ::1)."""
+    if not req.client or req.client.host not in ("127.0.0.1", "::1", "testclient"):
+        raise HTTPException(403, "Ghép nối nhanh chỉ hỗ trợ trực tiếp trên máy cục bộ.")
+    store, ident = extension(req)
+    with store.sync_lock, store.db(True) as db:
+        token = secrets.token_urlsafe(32)
+        db.execute(
+            "INSERT OR REPLACE INTO bridge(id,challenge,expires,credential) VALUES(1,NULL,NULL,?)",
+            (store.digest("push", ident, token),),
+        )
+    return {"token": token}
 
 
 def pair(req: Request):

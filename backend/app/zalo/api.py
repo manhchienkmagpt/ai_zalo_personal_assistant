@@ -96,6 +96,7 @@ def revoke(ctx: Session):
 
 router.add_api_route("/bridge/check", bridge.check, methods=["POST"])
 router.add_api_route("/bridge/pair", bridge.pair, methods=["POST"])
+router.add_api_route("/bridge/quick-pair", bridge.quick_pair, methods=["POST"])
 router.add_api_route("/bridge/push", bridge.push, methods=["POST"])
 
 

@@ -71,3 +71,17 @@ def test_pairing_scope_and_expiry(cfg):
         assert token.encode() not in vault.path.read_bytes()
         client.post(BASE + "revoke", headers=OWNER)
         assert send().status_code == 403
+
+
+def test_quick_pair_on_loopback(cfg):
+    cfg.zalo_sync_seconds = 0
+    with TestClient(create_app(cfg)) as client:
+        assert (
+            client.post(
+                BASE + "quick-pair", headers={**EXT, "origin": "https://chat.zalo.me"}
+            ).status_code
+            == 403
+        )
+        token = client.post(BASE + "quick-pair", headers=EXT).json()["token"]
+        auth = {**EXT, "x-tam-token": token}
+        assert client.post(BASE + "check", headers=auth).json() == {"enabled": True}

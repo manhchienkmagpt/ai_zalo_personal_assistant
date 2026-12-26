@@ -3,6 +3,9 @@
   <meta charset="utf-8" />
   <title>Tấm · Zalo Web</title>
   <style>
+    [hidden] {
+      display: none !important;
+    }
     body {
       font: 13.5px/1.5 system-ui, sans-serif;
       width: 315px;
@@ -17,6 +20,16 @@
       justify-content: space-between;
       gap: 8px;
       margin-bottom: 8px;
+    }
+    .title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .title-wrap img {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
     }
     h2 {
       font-size: 16px;
@@ -73,6 +86,15 @@
       opacity: 0.55;
       cursor: default;
     }
+    details {
+      margin-top: 10px;
+      font-size: 12.5px;
+      color: #d6bfa9;
+    }
+    summary {
+      cursor: pointer;
+      user-select: none;
+    }
     .tools {
       display: grid;
       gap: 2px;
@@ -102,19 +124,28 @@
     }
   </style>
   <header>
-    <h2>Tấm · Zalo Web</h2>
+    <div class="title-wrap">
+      <img src="icons/icon48.png" alt="Tấm" />
+      <h2>Tấm · Zalo Web</h2>
+    </div>
     <span class="pill" id="pill">Chưa ghép</span>
   </header>
   <p>
     Tự động đồng bộ tin nhắn trên Zalo Web sang kho riêng của Tấm trên máy này.
   </p>
-  <form hidden>
-    <label
-      >Mã từ Tấm → Dữ liệu → Tạo mã ghép nối
-      <input type="password" required autocomplete="off" maxlength="32"
-    /></label>
-    <button>Ghép nối và bật đồng bộ</button>
-  </form>
+  <div id="setup" hidden>
+    <button id="quick" type="button">Kết nối &amp; đồng bộ ngay (1 bấm)</button>
+    <details open>
+      <summary>Hoặc nhập mã ghép nối thủ công</summary>
+      <form>
+        <label
+          >Mã từ Tấm → Dữ liệu → Tạo mã ghép nối
+          <input type="password" required autocomplete="off" maxlength="32"
+        /></label>
+        <button>Ghép nối bằng mã</button>
+      </form>
+    </details>
+  </div>
   <div class="tools" id="tools" hidden>
     <button id="recent" type="button">Quét các chat gần đây</button>
     <button id="history" type="button" class="secondary">
