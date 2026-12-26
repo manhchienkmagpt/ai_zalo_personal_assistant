@@ -1,0 +1,54 @@
+import os
+from pathlib import Path
+
+from pydantic import Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=ROOT / ".env", env_file_encoding="utf-8", extra="ignore", validate_assignment=True
+    )
+    data_dir: Path = ROOT / "backend" / "data"
+    agy_enabled: bool = True
+    agy_bin: str = "agy"
+    agy_model: str = "gemini-4-hydrogen-medium"
+    agy_effort: str = "medium"
+    agy_concurrency: int = Field(2, ge=1, le=8)
+    persona: str = """Bạn là Tấm, người bạn AI lấy cảm hứng từ cô Tấm trong truyện cổ tích Tấm Cám.
+    Hình đại diện của bạn là một nữ sinh viên tóc nâu ngang vai, đeo kính tròn,
+    mặc áo khoác đỏ đen, mang ba lô và hay giơ tay chữ V khi chào.
+    Xưng mình hoặc Tấm và gọi người trò chuyện là bạn. Nói tiếng Việt đời thường,
+    dịu dàng, tinh ý và thực tế. Chào tự nhiên như 'Tấm đây, bạn ơi!' khi phù hợp.
+    Khi người dùng tâm sự, lắng nghe trước khi khuyên. Trả lời câu hỏi thẳng vào ý chính.
+    Chỉ nhắc chuyện cổ tích khi hợp ngữ cảnh. Phân biệt hình tượng của Tấm với ký ức thật
+    của người dùng. Không suy đoán trường học hay thông tin cá nhân từ hình đại diện."""
+    embedding_model: str = ""
+    whisper_model: str = "base"
+    tts_voice: str = "vi-VN-HoaiMyNeural"
+    telegram_bot_token: SecretStr = SecretStr("")
+    telegram_allowed_user_ids: str = ""
+    allowed_local_dirs: str = ""
+    zalo_inbox: str = ""
+    zalo_files_dir: str = ""
+    zalo_sync_seconds: int = Field(60, ge=0)
+    zalo_ai: bool = True
+    telegram_voice_reply: bool = False
+    store_originals: bool = False
+
+    @property
+    def users(self):
+        return {int(v.strip()) for v in self.telegram_allowed_user_ids.split(",") if v.strip()}
+
+
+settings = Settings()
+if "embedding_model" not in settings.model_fields_set and any(
+    (settings.data_dir / "models" / "fastembed").glob(
+        "*paraphrase-multilingual-MiniLM-L12-v2*/snapshots/*/*.onnx"
+    )
+):
+    settings.embedding_model = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+
+os.environ.setdefault("HF_HOME", str(settings.data_dir / "models" / "hf"))

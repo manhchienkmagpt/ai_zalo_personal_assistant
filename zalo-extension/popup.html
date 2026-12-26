@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="vi">
+  <meta charset="utf-8" />
+  <title>Tấm · Zalo Web</title>
+  <style>
+    body {
+      font: 13.5px/1.5 system-ui, sans-serif;
+      width: 315px;
+      padding: 14px;
+      margin: 0;
+      background: #241913;
+      color: #fff2df;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    h2 {
+      font-size: 16px;
+      margin: 0;
+    }
+    .pill {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 99px;
+      background: #3d2a1f;
+      border: 1px solid #7d583e;
+      color: #ffdb98;
+    }
+    .pill[data-on="true"] {
+      background: #1d3c2e;
+      border-color: #469e7c;
+      color: #9bf0cc;
+    }
+    p {
+      margin: 0 0 10px;
+      color: #e4d2c3;
+    }
+    input,
+    button {
+      border-radius: 7px;
+      padding: 9px 10px;
+      font: inherit;
+      width: 100%;
+      box-sizing: border-box;
+      border: 1px solid #916545;
+      margin-top: 8px;
+    }
+    input {
+      background: #39281d;
+      color: #fff;
+    }
+    button {
+      cursor: pointer;
+      background: #fed598;
+      color: #351e18;
+      font-weight: 600;
+    }
+    button.secondary {
+      background: #39271d;
+      color: #ffebd0;
+      font-weight: 500;
+    }
+    button.danger {
+      background: #6c2a24;
+      border-color: #c26a5b;
+      color: #ffded8;
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: default;
+    }
+    .tools {
+      display: grid;
+      gap: 2px;
+      margin-top: 4px;
+    }
+    output {
+      display: block;
+      color: #ffdb98;
+      padding: 10px 0 6px;
+      min-height: 20px;
+      word-break: break-word;
+    }
+    footer {
+      margin-top: 6px;
+      padding-top: 8px;
+      border-top: 1px solid #493225;
+      display: flex;
+      justify-content: space-between;
+      font-size: 12.5px;
+    }
+    a {
+      color: #ffdb98;
+      text-decoration: none;
+    }
+    a:hover {
+      text-decoration: underline;
+    }
+  </style>
+  <header>
+    <h2>Tấm · Zalo Web</h2>
+    <span class="pill" id="pill">Chưa ghép</span>
+  </header>
+  <p>
+    Tự động đồng bộ tin nhắn trên Zalo Web sang kho riêng của Tấm trên máy này.
+  </p>
+  <form hidden>
+    <label
+      >Mã từ Tấm → Dữ liệu → Tạo mã ghép nối
+      <input type="password" required autocomplete="off" maxlength="32"
+    /></label>
+    <button>Ghép nối và bật đồng bộ</button>
+  </form>
+  <div class="tools" id="tools" hidden>
+    <button id="recent" type="button">Quét các chat gần đây</button>
+    <button id="history" type="button" class="secondary">
+      Quét lịch sử chat đang mở (tối đa 3 tháng)
+    </button>
+    <button id="stop" type="button" class="danger" hidden>Dừng quét</button>
+    <button id="pause" type="button" class="secondary" hidden></button>
+  </div>
+  <output></output>
+  <footer>
+    <a href="http://127.0.0.1:3000/" target="_blank" rel="noreferrer"
+      >Mở Tấm</a
+    >
+    <a href="https://chat.zalo.me/" target="_blank" rel="noreferrer"
+      >Mở Zalo Web</a
+    >
+  </footer>
+  <script src="popup.js"></script>
+</html>
