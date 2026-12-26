@@ -1256,3 +1256,122 @@ h3 {
     animation: none !important;
   }
 }
+
+
+.auth-gate {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background:
+    radial-gradient(circle at 20% 20%, rgba(145, 230, 254, 0.1), transparent 45%),
+    radial-gradient(circle at 80% 80%, rgba(186, 172, 255, 0.14), transparent 48%),
+    var(--bg);
+}
+
+.auth-card {
+  width: min(390px, 100%);
+  padding: 28px 24px;
+  border-radius: 22px;
+  background: rgba(18, 20, 34, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+}
+
+.auth-loading {
+  gap: 14px;
+  color: var(--muted);
+}
+
+.auth-avatar {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid rgba(186, 172, 255, 0.55);
+  box-shadow: 0 0 24px rgba(186, 172, 255, 0.25);
+}
+
+.auth-card h1 {
+  margin: 4px 0 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.auth-sub {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.auth-form {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.auth-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  height: 44px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--muted);
+}
+
+.auth-field:focus-within {
+  border-color: var(--accent);
+  color: #f4f3fc;
+}
+
+.auth-field input {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  outline: none;
+  color: #f4f3fc;
+}
+
+.auth-error {
+  font-size: 12.5px;
+  color: #ff9c9c;
+  background: rgba(255, 107, 107, 0.12);
+  border: 1px solid rgba(255, 107, 107, 0.25);
+  border-radius: 10px;
+  padding: 8px 12px;
+}
+
+.auth-submit {
+  width: 100%;
+  height: 44px;
+  border: 0;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #91e6fe, #b59bff 58%, #f6b8fe);
+  color: #0b0c15;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.auth-logout {
+  margin-top: 10px;
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px solid rgba(255, 130, 130, 0.35);
+  background: rgba(255, 107, 107, 0.1);
+  color: #ffb4b4;
+}
+
+.auth-logout:hover {
+  background: rgba(255, 107, 107, 0.18);
+}

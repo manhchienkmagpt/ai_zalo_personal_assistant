@@ -44,7 +44,11 @@ def disconnect(store):
 
 
 def extension(req: Request):
-    if not req.client or req.client.host not in ("127.0.0.1", "::1", "testclient"):
+    cfg = getattr(req.app.state, "cfg", None)
+    remote_ok = bool(cfg and (cfg.allow_remote_zalo or cfg.auth_enabled))
+    if not remote_ok and (
+        not req.client or req.client.host not in ("127.0.0.1", "::1", "testclient")
+    ):
         raise HTTPException(403)
     origin = req.headers.get("origin")
     ident = req.headers.get("x-tam-extension", "")

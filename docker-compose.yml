@@ -1,0 +1,61 @@
+services:
+  backend:
+    build:
+      context: ./backend
+      args:
+        INSTALL_ML: ${INSTALL_ML:-false}
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATA_DIR: /app/data
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-*}
+      ALLOW_REMOTE_ZALO: ${ALLOW_REMOTE_ZALO:-true}
+    volumes:
+      - tam_data:/app/data
+      # Nếu dùng agy CLI trên Linux VPS, cài agy + chạy `agy login` trên host,
+      # sau đó bỏ chú thích 2 dòng dưới (chỉnh đường dẫn thực tế trên VPS):
+      # - /usr/local/bin/agy:/usr/local/bin/agy:ro
+      # - ${AGY_CONFIG_DIR:-/root/.gemini}:/root/.gemini
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: same-origin
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    expose:
+      - "3000"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - frontend
+      - backend
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  tam_data:
+  caddy_data:
+  caddy_config:

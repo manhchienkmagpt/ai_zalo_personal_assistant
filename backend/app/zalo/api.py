@@ -13,37 +13,55 @@ from .qa import PrivateClient, ask
 from .store import Vault
 
 
+def schedule_sync(scheduler, store, seconds: int):
+    if scheduler is None:
+        return
+    if scheduler.get_job("zalo_sync"):
+        scheduler.remove_job("zalo_sync")
+    if seconds:
+        scheduler.add_job(
+            sync,
+            "interval",
+            id="zalo_sync",
+            seconds=seconds,
+            args=[store],
+            max_instances=1,
+            coalesce=True,
+            replace_existing=True,
+        )
+
+
 def setup(app, cfg, scheduler):
     app.state.zalo = None
+    app.state.zalo_scheduler = scheduler
     try:
         store = Vault(cfg)
     except OSError, RuntimeError:
         return
     app.state.zalo = store
     app.state.zalo_client = PrivateClient(cfg) if cfg.zalo_ai and cfg.agy_enabled else None
-    if cfg.zalo_sync_seconds:
-        scheduler.add_job(
-            sync,
-            "interval",
-            seconds=cfg.zalo_sync_seconds,
-            args=[store],
-            max_instances=1,
-            coalesce=True,
-            next_run_time=store.clock(),
-        )
-    else:
-        scheduler.add_job(store.status, "interval", minutes=5, max_instances=1)
+    scheduler.add_job(
+        store.status, "interval", id="zalo_trim", minutes=15, max_instances=1, replace_existing=True
+    )
+    schedule_sync(scheduler, store, store.get_sync_seconds())
 
 
 def access(req: Request):
-    if not req.client or req.client.host not in ("127.0.0.1", "::1", "testclient"):
-        raise HTTPException(403)
-    session = req.headers.get("x-tam-session", "")
-    if not re.fullmatch(r"[a-f0-9]{64}", session):
+    cfg = getattr(req.app.state, "cfg", None)
+    auth_enabled = bool(cfg and cfg.auth_enabled)
+    remote_ok = bool(cfg and (cfg.allow_remote_zalo or cfg.auth_enabled))
+    if not remote_ok and (
+        not req.client or req.client.host not in ("127.0.0.1", "::1", "testclient")
+    ):
         raise HTTPException(403)
     store = req.app.state.zalo
     if store is None:
-        raise HTTPException(503, "Cần mở kho bằng tài khoản Windows đã tạo dữ liệu.")
+        raise HTTPException(503, "Không mở được kho Zalo. Kiểm tra khóa mã hóa hoặc quyền truy cập.")
+    if auth_enabled:
+        return store, store.digest("owner", "authenticated-user")
+    session = req.headers.get("x-tam-session", "")
+    if not re.fullmatch(r"[a-f0-9]{64}", session):
+        raise HTTPException(403)
     owner = store.digest("session", session)
     if not store.owns_browser(owner):
         raise HTTPException(
@@ -95,6 +113,17 @@ def set_files_dir(body: FilesDir, ctx: Session):
     saved = ctx[0].set_files_dir(body.path)
     report = sync(ctx[0]) if saved else {}
     return {"files_dir": saved, "report": report}
+
+
+class SyncInterval(BaseModel):
+    seconds: int = Field(ge=0, le=604800)
+
+
+@router.post("/sync-interval")
+def set_sync_interval(body: SyncInterval, req: Request, ctx: Session):
+    saved = ctx[0].set_sync_seconds(body.seconds)
+    schedule_sync(getattr(req.app.state, "zalo_scheduler", None), ctx[0], saved)
+    return {"interval": saved}
 
 
 @router.post("/import")

@@ -184,6 +184,16 @@ function WebSync({
   );
 }
 
+function formatInterval(seconds: number) {
+  if (!seconds) return "chỉ khi bạn bấm Quét lại";
+  if (seconds % 3600 === 0) {
+    const h = seconds / 3600;
+    return `mỗi ${h} giờ`;
+  }
+  if (seconds % 60 === 0) return `mỗi ${seconds / 60} phút`;
+  return `mỗi ${seconds} giây`;
+}
+
 function ReceivedFilesSync({
   status,
   reload,
@@ -217,6 +227,23 @@ function ReceivedFilesSync({
       setBusy(false);
     }
   }
+  async function setIntervalMode(seconds: number) {
+    setBusy(true);
+    setNote("");
+    try {
+      await zalo<{ interval: number }>("sync-interval", { seconds });
+      setNote(
+        seconds
+          ? `Đã chuyển sang tự động quét ${formatInterval(seconds)}.`
+          : "Đã chuyển sang chế độ chỉ quét khi bạn bấm Quét lại.",
+      );
+      await reload();
+    } catch (e) {
+      setNote((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <section className="za-web">
       <h3>
@@ -224,10 +251,28 @@ function ReceivedFilesSync({
         <small>{status.files_dir ? "Đang bật" : "Chưa bật"}</small>
       </h3>
       <p>
-        Tự động đọc PDF, DOCX, XLSX, TXT, ảnh mới tải về từ Zalo PC / Zalo Web
-        (trong 3 tháng gần nhất) mỗi{" "}
-        {status.interval ? status.interval + " giây" : "khi quét"}.
+        Đọc PDF, DOCX, XLSX, TXT, ảnh mới tải về từ Zalo PC / Zalo Web (trong 3
+        tháng gần nhất) · Chế độ quét:{" "}
+        <b>{formatInterval(status.interval)}</b>.
       </p>
+      <div className="za-actions">
+        <button
+          type="button"
+          className={status.interval === 3600 ? "za-active-opt" : ""}
+          disabled={busy || status.interval === 3600}
+          onClick={() => setIntervalMode(3600)}
+        >
+          Tự động mỗi 1 giờ
+        </button>
+        <button
+          type="button"
+          className={status.interval === 0 ? "za-active-opt" : ""}
+          disabled={busy || status.interval === 0}
+          onClick={() => setIntervalMode(0)}
+        >
+          Chỉ quét khi tôi yêu cầu
+        </button>
+      </div>
       {status.files_dir ? (
         <>
           <div className="za-path">{status.files_dir}</div>
@@ -373,8 +418,8 @@ export function DataPanel({
           <code>{status.inbox}</code>
           <p>
             {status.interval
-              ? "Tự kiểm tra mỗi " + status.interval + " giây."
-              : "Đang tắt tự kiểm tra."}{" "}
+              ? "Tự kiểm tra " + formatInterval(status.interval) + "."
+              : "Chỉ quét khi bạn bấm Quét lại."}{" "}
             Đặt bản hội thoại JSON, JSONL hoặc CSV vào đây. Đặt tệp đi kèm trong
             thư mục <b>attachments</b> cạnh bản xuất.
           </p>

@@ -13,9 +13,11 @@ from fastapi import (
 )
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.voice import session
+from app.auth import COOKIE_NAME, AuthManager
 from app.config import settings
 from app.db.models import Fact, Message, stamp
 from app.demo import reset, seed
@@ -40,13 +42,34 @@ ORIGINS = {
     "http://127.0.0.1:8000",
     "http://localhost:8000",
 }
+PUBLIC_API_PATHS = {"/api/health", "/api/auth/status", "/api/auth/login", "/api/auth/logout"}
+
+
+class LoginPayload(BaseModel):
+    password: str = Field(min_length=1, max_length=256)
+
+
+def _same_origin(conn, origin: str) -> bool:
+    host = conn.headers.get("host", "")
+    if not host:
+        return False
+    proto = conn.headers.get("x-forwarded-proto") or conn.url.scheme
+    if proto in ("ws", "wss"):
+        proto = "https" if proto == "wss" else "http"
+    return origin == f"{proto}://{host}"
 
 
 def create_app(cfg=settings):
+    origins = cfg.origins
+    hosts = cfg.hosts
+    auth = AuthManager(cfg)
+
     @asynccontextmanager
     async def lifespan(app):
         brain = Brain(cfg)
         app.state.brain = brain
+        app.state.cfg = cfg
+        app.state.auth = auth
         scheduler = jobs.start(brain)
         setup_zalo(app, cfg, scheduler)
         try:
@@ -67,25 +90,37 @@ def create_app(cfg=settings):
             await asyncio.gather(*tasks, return_exceptions=True)
 
     app = FastAPI(title="Tấm", lifespan=lifespan)
+    app.state.cfg = cfg
+    app.state.auth = auth
     app.include_router(zalo_router)
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=list(ORIGINS),
+        allow_origins=list(origins),
+        allow_credentials=True,
         allow_headers=["Content-Type", "X-Tam-Session"],
         allow_methods=["*"],
     )
-    app.add_middleware(
-        TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"]
-    )
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
 
     @app.middleware("http")
     async def protect(request: Request, call_next):
+        origin = request.headers.get("origin")
         if (
-            request.headers.get("origin")
-            and request.headers["origin"] not in ORIGINS
+            origin
+            and origin not in origins
+            and not _same_origin(request, origin)
             and not bridge.allowed(request)
         ):
             return Response(status_code=403)
+        if (
+            auth.enabled
+            and request.method != "OPTIONS"
+            and request.url.path.startswith("/api/")
+            and request.url.path not in PUBLIC_API_PATHS
+            and request.url.path not in bridge.PATHS
+            and not auth.is_authenticated(request.cookies)
+        ):
+            return JSONResponse({"detail": "Vui lòng đăng nhập để sử dụng Tấm."}, 401)
         limit = 64 * 1024 * 1024 if request.url.path == "/api/zalo/import" else MAX
         if int(request.headers.get("content-length", "0")) > limit + 65536:
             return Response(status_code=413)
@@ -103,6 +138,33 @@ def create_app(cfg=settings):
     @app.exception_handler(KeyError)
     async def missing(req, exc):
         return JSONResponse({"detail": "Không tìm thấy."}, 404)
+
+    @app.get("/api/health")
+    def health():
+        return {"ok": True}
+
+    @app.get("/api/auth/status")
+    def auth_status(request: Request):
+        return {
+            "enabled": auth.enabled,
+            "authenticated": auth.is_authenticated(request.cookies),
+        }
+
+    @app.post("/api/auth/login")
+    def auth_login(payload: LoginPayload, request: Request):
+        if not auth.enabled:
+            return {"ok": True}
+        if not auth.verify_password(request, payload.password):
+            raise HTTPException(401, "Mật khẩu không đúng.")
+        response = JSONResponse({"ok": True})
+        response.set_cookie(value=auth.issue_token(), **auth.cookie_kwargs(request))
+        return response
+
+    @app.post("/api/auth/logout")
+    def auth_logout(request: Request):
+        response = JSONResponse({"ok": True})
+        response.delete_cookie(COOKIE_NAME, path="/")
+        return response
 
     @app.get("/api/status")
     def status():
@@ -218,8 +280,11 @@ def create_app(cfg=settings):
 
     @app.websocket("/ws/events")
     async def events(ws: WebSocket):
-        if ws.headers.get("origin") and ws.headers["origin"] not in ORIGINS:
+        origin = ws.headers.get("origin")
+        if origin and origin not in origins and not _same_origin(ws, origin):
             return await ws.close(code=1008)
+        if auth.enabled and not auth.is_authenticated(ws.cookies):
+            return await ws.close(code=4401)
         await ws.accept()
         brain().hub.clients.add(ws)
         try:
@@ -232,8 +297,11 @@ def create_app(cfg=settings):
 
     @app.websocket("/ws/voice")
     async def voice(ws: WebSocket):
-        if ws.headers.get("origin") and ws.headers["origin"] not in ORIGINS:
+        origin = ws.headers.get("origin")
+        if origin and origin not in origins and not _same_origin(ws, origin):
             return await ws.close(code=1008)
+        if auth.enabled and not auth.is_authenticated(ws.cookies):
+            return await ws.close(code=4401)
         await session(ws, brain())
 
     return app

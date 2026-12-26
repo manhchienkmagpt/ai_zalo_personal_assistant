@@ -233,5 +233,16 @@ async def test_zalo_knowledge_graph_3month_and_multihop(cfg):
         assert client.get("/api/zalo/graph").status_code == 403
         res = client.get("/api/zalo/graph", headers=owner)
         assert res.status_code == 200 and "nodes" in res.json()
+        # Switch sync interval between 1 hour (3600s) and manual-only (0)
+        assert client.post("/api/zalo/sync-interval", headers=owner, json={"seconds": 3600}).json() == {
+            "interval": 3600
+        }
+        assert client.get("/api/zalo/status", headers=owner).json()["interval"] == 3600
+        assert client.post("/api/zalo/sync-interval", headers=owner, json={"seconds": 0}).json() == {
+            "interval": 0
+        }
+        assert client.get("/api/zalo/status", headers=owner).json()["interval"] == 0
+        assert client.post("/api/zalo/sync-interval", headers=owner, json={"seconds": 10}).status_code == 400
+
 
 

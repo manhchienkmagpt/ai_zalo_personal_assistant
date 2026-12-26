@@ -33,14 +33,52 @@ class Settings(BaseSettings):
     allowed_local_dirs: str = ""
     zalo_inbox: str = ""
     zalo_files_dir: str = ""
-    zalo_sync_seconds: int = Field(60, ge=0)
+    zalo_sync_seconds: int = Field(3600, ge=0)
     zalo_ai: bool = True
     telegram_voice_reply: bool = False
     store_originals: bool = False
+    app_password: SecretStr = SecretStr("")
+    auth_secret: SecretStr = SecretStr("")
+    auth_session_days: int = Field(30, ge=1, le=365)
+    cookie_secure: bool = False
+    allowed_origins: str = ""
+    allowed_hosts: str = ""
+    allow_remote_zalo: bool = False
+    zalo_vault_key: SecretStr = SecretStr("")
 
     @property
     def users(self):
         return {int(v.strip()) for v in self.telegram_allowed_user_ids.split(",") if v.strip()}
+
+    @property
+    def auth_enabled(self) -> bool:
+        return bool(self.app_password.get_secret_value().strip())
+
+    @property
+    def origins(self) -> set[str]:
+        base = {
+            "http://localhost:3000",
+            "http://127.0.0.1:3000",
+            "http://127.0.0.1:8000",
+            "http://localhost:8000",
+        }
+        extra = {
+            item.strip().rstrip("/")
+            for item in self.allowed_origins.split(",")
+            if item.strip()
+        }
+        return base | extra
+
+    @property
+    def hosts(self) -> list[str]:
+        extra = [item.strip() for item in self.allowed_hosts.split(",") if item.strip()]
+        if "*" in extra:
+            return ["*"]
+        base = ["localhost", "127.0.0.1", "testserver"]
+        for host in extra:
+            if host not in base:
+                base.append(host)
+        return base
 
 
 settings = Settings()

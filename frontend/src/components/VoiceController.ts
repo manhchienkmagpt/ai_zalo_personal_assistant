@@ -1,6 +1,6 @@
 "use client";
 import { useRef, useState, useEffect } from "react";
-import { api, WS, Reply, State } from "@/lib/api";
+import { api, wsUrl, Reply, State } from "@/lib/api";
 
 export function useVoice(
   input: (s: string) => void,
@@ -167,7 +167,7 @@ export function useVoice(
       context.createMediaStreamSource(stream).connect(mic);
       mode("listening");
       if (call) {
-        ws = new WebSocket(WS + "/ws/voice");
+        ws = new WebSocket(wsUrl("/ws/voice"));
         ws.onclose = () => fail("Cuộc gọi đã ngắt.");
         ws.onmessage = (e) => {
           const d = JSON.parse(e.data);
@@ -272,7 +272,7 @@ export function useVoice(
         }
       }
     } catch {
-      fail("Hãy cấp quyền micro và mở Tấm trên localhost.");
+      fail("Hãy cấp quyền micro và mở Tấm qua HTTPS hoặc localhost.");
     }
   }
   return {

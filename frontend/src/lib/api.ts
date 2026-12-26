@@ -1,5 +1,19 @@
-export const BASE = "http://127.0.0.1:8000";
-export const WS = BASE.replace("http", "ws");
+const configuredBase = process.env.NEXT_PUBLIC_API_URL;
+export const BASE =
+  configuredBase === undefined
+    ? "http://127.0.0.1:8000"
+    : configuredBase === "same-origin"
+      ? ""
+      : configuredBase.replace(/\/$/, "");
+export const WS = BASE ? BASE.replace(/^http/, "ws") : "";
+export function wsUrl(path: string) {
+  if (BASE) return BASE.replace(/^http/, "ws") + path;
+  if (typeof window !== "undefined") {
+    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    return `${proto}//${window.location.host}${path}`;
+  }
+  return "ws://127.0.0.1:8000" + path;
+}
 export type Memory = {
   id: number;
   content: string;
@@ -48,6 +62,7 @@ export async function api<T>(
   const r = await fetch(BASE + "/api/" + path, {
     method,
     cache: "no-store",
+    credentials: "include",
     headers:
       multipart || body === undefined
         ? {}
@@ -56,6 +71,9 @@ export async function api<T>(
   }).catch(() => {
     throw Error("Chưa kết nối được với máy chủ Tấm.");
   });
+  if (r.status === 401 && typeof window !== "undefined") {
+    window.dispatchEvent(new Event("tam-auth-required"));
+  }
   if (!r.ok) {
     const detail = (await r.json().catch(() => ({}))).detail;
     throw Error(

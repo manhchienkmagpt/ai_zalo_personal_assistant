@@ -66,6 +66,7 @@ export async function zalo<T>(
   const r = await fetch(BASE + "/api/zalo/" + path, {
     method: body ? "POST" : "GET",
     cache: "no-store",
+    credentials: "include",
     headers: {
       "X-Tam-Session": session,
       ...(!upload && body ? { "Content-Type": "application/json" } : {}),
@@ -74,6 +75,9 @@ export async function zalo<T>(
   }).catch(() => {
     throw Error("Chưa kết nối được máy chủ Tấm.");
   });
+  if (r.status === 401 && typeof window !== "undefined") {
+    window.dispatchEvent(new Event("tam-auth-required"));
+  }
   if (!r.ok) {
     const detail = (await r.json().catch(() => ({}))).detail;
     throw Error(

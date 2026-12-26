@@ -1,20 +1,76 @@
 import ctypes
+import hashlib
 import json
 import os
 import re
+import secrets
 import unicodedata
+from pathlib import Path
 
+from app.config import settings
 from app.memory.pii_guard import clean
 
+_AES_PREFIX = b"AGCM1:"
 
-# DPAPI is scoped to the interactive Windows user. Never fall back to plaintext.
+
+# DPAPI is scoped to the interactive Windows user. On Linux/Docker (or when
+# ZALO_VAULT_KEY is set), use AES-256-GCM. Never fall back to plaintext.
 class Blob(ctypes.Structure):
     _fields_ = [("size", ctypes.c_uint32), ("data", ctypes.c_void_p)]
 
 
-def protect(buf: bytes, decrypt=False):
+def _aes_key() -> bytes:
+    configured = (
+        os.environ.get("ZALO_VAULT_KEY", "").strip()
+        or settings.zalo_vault_key.get_secret_value().strip()
+    )
+    if configured:
+        return hashlib.sha256(b"tam-zalo-vault-v1:" + configured.encode("utf-8")).digest()
+    key_path = Path(settings.data_dir) / "zalo" / "vault.key"
+    key_path.parent.mkdir(parents=True, exist_ok=True)
+    if key_path.exists():
+        raw = key_path.read_bytes()
+        if len(raw) == 32:
+            return raw
+        return hashlib.sha256(b"tam-zalo-vault-v1:" + raw).digest()
+    raw = secrets.token_bytes(32)
+    key_path.write_bytes(raw)
     if os.name != "nt":
-        raise RuntimeError("Kho Zalo yêu cầu Windows DPAPI.")
+        try:
+            os.chmod(key_path, 0o600)
+        except OSError:
+            pass
+    return raw
+
+
+def _protect_aes(buf: bytes, decrypt: bool = False) -> bytes:
+    try:
+        from cryptography.exceptions import InvalidTag
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    except ImportError as exc:
+        raise RuntimeError("Cần cài gói cryptography để mã hóa kho Zalo trên Linux.") from exc
+    aes = AESGCM(_aes_key())
+    if not decrypt:
+        nonce = os.urandom(12)
+        return _AES_PREFIX + nonce + aes.encrypt(nonce, buf, None)
+    if not buf.startswith(_AES_PREFIX) or len(buf) < len(_AES_PREFIX) + 12 + 16:
+        raise RuntimeError("Không mở được kho Zalo. Kiểm tra ZALO_VAULT_KEY.")
+    body = buf[len(_AES_PREFIX) :]
+    try:
+        return aes.decrypt(body[:12], body[12:], None)
+    except InvalidTag as exc:
+        raise RuntimeError("Không mở được kho Zalo. Kiểm tra ZALO_VAULT_KEY.") from exc
+
+
+def protect(buf: bytes, decrypt=False):
+    use_aes = (
+        os.name != "nt"
+        or bool(os.environ.get("ZALO_VAULT_KEY", "").strip())
+        or bool(settings.zalo_vault_key.get_secret_value().strip())
+        or (decrypt and buf.startswith(_AES_PREFIX))
+    )
+    if use_aes:
+        return _protect_aes(buf, decrypt)
     src = ctypes.create_string_buffer(buf)
     data = Blob(len(buf), ctypes.cast(src, ctypes.c_void_p))
     out = Blob()

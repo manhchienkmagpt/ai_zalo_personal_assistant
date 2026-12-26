@@ -12,10 +12,12 @@ import {
   Menu,
   ArrowUpRight,
   MessageCircle,
+  LogOut,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { api, WS, Live, Stats } from "@/lib/api";
+import { api, wsUrl, Live, Stats } from "@/lib/api";
+import AuthGate, { useAuth } from "@/components/AuthGate";
 const nav = [
   ["/", "Tấm · Zalo", MessageCircle],
   ["/memory", "Giỏ ký ức", History],
@@ -32,11 +34,15 @@ const Context = createContext<{
 export const useBrain = () => useContext(Context);
 export default function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
-  if (path === "/") return <>{children}</>;
-  return <MemoryShell>{children}</MemoryShell>;
+  return (
+    <AuthGate>
+      {path === "/" ? <>{children}</> : <MemoryShell>{children}</MemoryShell>}
+    </AuthGate>
+  );
 }
 function MemoryShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
+  const auth = useAuth();
   const [stats, setStats] = useState<Stats>(),
     [online, setOnline] = useState(false),
     [version, refresh] = useState(0),
@@ -66,7 +72,7 @@ function MemoryShell({ children }: { children: React.ReactNode }) {
       retry: ReturnType<typeof setTimeout>,
       alive = true;
     function connect() {
-      ws = new WebSocket(WS + "/ws/events");
+      ws = new WebSocket(wsUrl("/ws/events"));
       ws.onopen = () => {
         setOnline(true);
         refresh((n) => n + 1);
@@ -279,6 +285,18 @@ function MemoryShell({ children }: { children: React.ReactNode }) {
               động lại backend. Nội dung liên quan có thể được gửi đến Gemini
               khi bật agy.
             </small>
+            {auth.enabled && (
+              <button
+                className="auth-logout"
+                onClick={() => {
+                  show(false);
+                  void auth.logout();
+                }}
+              >
+                <LogOut size={15} />
+                Đăng xuất
+              </button>
+            )}
           </div>
         </div>
       )}

@@ -239,6 +239,22 @@ class Vault:
             db.execute("INSERT OR REPLACE INTO settings VALUES('files_dir',?)", (str(resolved),))
         return str(resolved)
 
+    def get_sync_seconds(self):
+        with self.db() as db:
+            row = db.execute("SELECT value FROM settings WHERE key='sync_seconds'").fetchone()
+            if row is not None and row[0] != "":
+                return int(row[0])
+        return int(self.cfg.zalo_sync_seconds)
+
+    def set_sync_seconds(self, seconds: int):
+        if seconds != 0 and seconds < 60:
+            raise ValueError("Chu kỳ quét phải là 0 (thủ công) hoặc tối thiểu 60 giây.")
+        if seconds > 86400 * 7:
+            raise ValueError("Chu kỳ quét quá lớn.")
+        with self.db(True) as db:
+            db.execute("INSERT OR REPLACE INTO settings VALUES('sync_seconds',?)", (str(seconds),))
+        return seconds
+
     @staticmethod
     def suggested_files_dir():
         candidate = Path.home() / "Documents" / "Zalo Received Files"
@@ -262,6 +278,12 @@ class Vault:
             )
             web = db.execute("SELECT seen FROM inputs WHERE id='web'").fetchone()
             row = db.execute("SELECT value FROM settings WHERE key='files_dir'").fetchone()
+            sync_row = db.execute("SELECT value FROM settings WHERE key='sync_seconds'").fetchone()
+            interval = (
+                int(sync_row[0])
+                if sync_row is not None and sync_row[0] != ""
+                else int(self.cfg.zalo_sync_seconds)
+            )
             files_dir = (
                 (row[0] or "")
                 if row is not None
@@ -285,7 +307,7 @@ class Vault:
             "inbox": str(self.inbox),
             "files_dir": files_dir,
             "suggested_files_dir": self.suggested_files_dir(),
-            "interval": self.cfg.zalo_sync_seconds,
+            "interval": interval,
             "epoch": self.epoch,
             "ai": self.cfg.zalo_ai and self.cfg.agy_enabled,
         }

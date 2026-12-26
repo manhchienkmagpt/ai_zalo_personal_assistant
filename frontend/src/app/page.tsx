@@ -7,11 +7,13 @@ import {
   Database,
   Gamepad2,
   History,
+  LogOut,
   MessagesSquare,
   Orbit,
   Plus,
   X,
 } from "lucide-react";
+import { useAuth } from "@/components/AuthGate";
 import {
   dateTime,
   zalo,
@@ -86,6 +88,7 @@ function Transcript({ log, waiting }: { log: Turn[]; waiting: boolean }) {
 }
 
 export default function Home() {
+  const auth = useAuth();
   const [mode, setMode] = useState<"game" | "chat">("game"),
     [panel, setPanel] = useState<Panel | null>(null);
   const [tid, setId] = useState(""),
@@ -110,8 +113,8 @@ export default function Home() {
     waiting = pending !== "" && pending === (tid || "new");
   const game = mode === "game";
   const intro = status?.count
-    ? "A, cuối cùng cũng gặp cậu ở thư viện rồi!\nCậu muốn tìm lại tin nhắn hay tài liệu Zalo nào?"
-    : "A, cuối cùng cũng gặp cậu ở thư viện rồi!\nKết nối Zalo để mình giúp cậu tìm tin nhắn và tài liệu nhé.";
+    ? "Tớ là Tấm. Cậu muốn tìm lại tin nhắn hay tài liệu Zalo nào?"
+    : "Kết nối với Zalo để tớ có thể hỗ trợ cậu nhá";
   const content = waiting
     ? "Để mình xem lại tin nhắn nhé…"
     : loading
@@ -420,6 +423,16 @@ export default function Home() {
             {game ? <MessagesSquare /> : <Gamepad2 />}
             {game ? "Chatbot" : "Kiểu game"}
           </button>
+          {auth.enabled && (
+            <button
+              aria-label="Đăng xuất"
+              title="Đăng xuất"
+              onClick={() => void auth.logout()}
+            >
+              <LogOut />
+              <span>Khóa</span>
+            </button>
+          )}
         </div>
       </div>
       <div className="za-main">
@@ -440,22 +453,7 @@ export default function Home() {
                 <i />
                 <i />
               </div>
-              <div className="za-badge">
-                <span className="za-bracket" aria-hidden="true">
-                  [
-                </span>
-                Tấm <span>· NỮ SINH KMA</span>
-                <span className="za-kaomoji" aria-hidden="true">
-                  {face === "think"
-                    ? "(・_・?)"
-                    : face === "speak"
-                      ? "(・▽・)"
-                      : "(≧▽≦)"}
-                </span>
-                <span className="za-bracket" aria-hidden="true">
-                  ]
-                </span>
-              </div>
+              <div className="za-badge">Tấm</div>
               <button
                 type="button"
                 aria-label={line}
